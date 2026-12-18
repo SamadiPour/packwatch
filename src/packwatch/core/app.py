@@ -317,9 +317,14 @@ class App(Sink):
             import datetime as dt
             with contextlib.suppress(ValueError):
                 drift = dt.datetime.strptime(data["clock"], "%Y-%m-%d %H:%M:%S").timestamp() - time.time()
-                if abs(drift) > 300:
+                key = f"clock_drift:{device_id}"
+                last = self.overrides.get(key)
+                # Log a wrong clock once, and again only when the offset moves by more than 5 minutes.
+                if abs(drift) > 300 and (last is None or abs(drift - last) > 300):
                     await self.event(Event(device_id, "clock", f"BMS clock is {drift / 60:+.0f} min off",
                                            Severity.WARNING, data={"drift_s": round(drift)}))
+                    self.overrides[key] = round(drift)
+                    await self.db.set_kv(key, round(drift))
             return
         if stored and kind == "settings":
             old = self._last_settings.get(device_id)
