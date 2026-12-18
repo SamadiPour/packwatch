@@ -5,8 +5,8 @@
  * waits for DOMContentLoaded. All DOM is built with h(), which only ever sets text content, so
  * values from the BMS or the config can never inject markup.
  *
- * Sections: utilities, API and live stream, canvas plots (time chart, heatmap), widgets,
- * views (overview, events, health, bms, export, system), router and start-up.
+ * Sections: utilities, API and live stream, static demo mode (GitHub Pages, no server), canvas plots
+ * (time chart, heatmap), widgets, views (overview, events, health, bms, export, system), router and start-up.
  */
 (() => {
 'use strict';
@@ -168,6 +168,7 @@ function withToken(url) {
 }
 
 async function api(path, {method = 'GET', body, quiet = false} = {}) {
+  if (demo) return demo.request(path, method, quiet);
   const headers = {Accept: 'application/json'};
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -204,7 +205,15 @@ async function loadOverview(quiet = true) {
 /* Live stream: one EventSource for all devices. The browser reconnects by itself on network errors;
    when the server answers with an error the source closes and we retry with backoff. */
 let es = null, esRetry = 0, esTimer = 0;
+function onSnapshot(s) {
+  S.snaps[s.device_id] = s;
+  if (s.cells?.length) S.full[s.device_id] = s;
+  const d = S.devices.find((x) => x.id === s.device_id);
+  if (d) d.last_ok = s.ts;
+  view?.snapshot?.(s);
+}
 function connectStream() {
+  if (demo) return demo.stream();
   clearTimeout(esTimer);
   es?.close();
   setLive(S.live === 'live' ? 'reconnecting' : 'connecting');
@@ -225,13 +234,7 @@ function connectStream() {
     try { data = JSON.parse(m.data); } catch { return; }
     fn(data);
   });
-  on('snapshot', (s) => {
-    S.snaps[s.device_id] = s;
-    if (s.cells?.length) S.full[s.device_id] = s;
-    const d = S.devices.find((x) => x.id === s.device_id);
-    if (d) d.last_ok = s.ts;
-    view?.snapshot?.(s);
-  });
+  on('snapshot', onSnapshot);
   on('event', (e) => {
     if (e.severity === 'critical') toast(`${devName(e.device_id)}: ${e.message}`, 'error', 10000);
     view?.event?.(e);
@@ -246,10 +249,385 @@ function connectStream() {
 function setLive(state) {
   S.live = state;
   const el = $('#live');
-  const text = {live: 'Live', connecting: 'Connecting', reconnecting: 'Reconnecting', offline: 'Offline'}[state];
+  const text = {live: 'Live', demo: 'Demo', connecting: 'Connecting', reconnecting: 'Reconnecting', offline: 'Offline'}[state];
   el.className = 'live live-' + state;
   el.lastElementChild.textContent = text;
-  el.title = state === 'live' ? 'Live updates connected' : `Live updates: ${text.toLowerCase()}`;
+  el.title = state === 'live' ? 'Live updates connected' : state === 'demo' ? 'Demo: recorded simulator readings, replayed in this browser'
+    : `Live updates: ${text.toLowerCase()}`;
+}
+
+/* ==================================================================== static demo mode */
+/*
+ * The GitHub Pages demo has no server. scripts/build_pages.py runs packwatch with simulated batteries,
+ * stores its API responses and readings in data/*.json and marks index.html with
+ * <meta name="packwatch-static" content="data/">. With that marker api() answers from those files:
+ * history buckets, daily energy, events and exports are computed here from the recorded readings, the
+ * live stream replays recorded readings with the clock moved to now, and changes are refused. All
+ * timestamps move by the time since the build, so the newest reading is always "just now".
+ * Without the marker (the normal server) none of this runs.
+ */
+
+const DEMO_MSG = 'Demo: simulated data, changes are disabled.';
+const staticMeta = document.querySelector('meta[name="packwatch-static"]');
+const demo = staticMeta ? createDemo(new URL(staticMeta.content || 'data/', location.href.split('#')[0]), staticMeta.dataset.repo) : null;
+
+/* History field names (database columns) and the reading keys they come from. */
+const DEMO_COLUMNS = {voltage: 'voltage', current: 'current', power: 'power', soc: 'soc', soh: 'soh', remaining_ah: 'remaining_ah',
+  full_ah: 'full_ah', cell_min: 'cell_min', cell_max: 'cell_max', cell_avg: 'cell_avg', cell_spread: 'cell_spread', temp_min: 'temp_min',
+  temp_max: 'temp_max', temp_mos: 'temp_mos', temp_ambient: 'temp_ambient', charge_v_limit: 'charge_voltage_limit',
+  charge_a_limit: 'charge_current_limit', discharge_v_limit: 'discharge_voltage_limit', discharge_a_limit: 'discharge_current_limit',
+  total_charge_ah: 'total_charge_ah', total_discharge_ah: 'total_discharge_ah', cycles: 'cycles'};
+const DEMO_BUCKETS = [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+const pad2 = (n) => String(n).padStart(2, '0');
+const localDay = (ts) => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+const localClock = (ts) => { const d = new Date(ts * 1000); return `${localDay(ts)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
+const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+const httpError = (status, message) => Object.assign(new Error(message), {status});
+
+/** Index of the first reading at or after ts (readings sorted by ts). */
+function lowerBound(rows, ts) {
+  let lo = 0, hi = rows.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (rows[m].ts < ts) lo = m + 1; else hi = m; }
+  return lo;
+}
+
+/** Move every timestamp field (names listed by the build) by dt seconds, in place. */
+function shiftTimes(v, keys, dt, lo, hi) {
+  for (const [k, x] of Object.entries(v)) {
+    if (x && typeof x === 'object') shiftTimes(x, keys, dt, lo, hi);
+    else if (keys.has(k) && isNum(x) && x > lo && x < hi) v[k] = x + dt;
+  }
+}
+
+/* Readings are stored by column (see encode_column in scripts/build_pages.py): {r: [[index, value], ...]}
+   for values that seldom change, {d: decimals, dv: deltas} or {d, dr: run-length deltas} for numbers,
+   {l: [column, ...]} for lists of numbers (one column per position, missing positions null). */
+function decodeColumn(c, n) {
+  const out = new Array(n);
+  if (c.r) {
+    for (let i = 0, j = -1; i < n; i++) { if (j + 1 < c.r.length && c.r[j + 1][0] === i) j++; out[i] = c.r[j][1]; }
+    return out;
+  }
+  if (c.l) {
+    const parts = c.l.map((p) => decodeColumn(p, n));
+    for (let i = 0; i < n; i++) {
+      let w = parts.length;
+      while (w && parts[w - 1][i] == null) w--;
+      out[i] = parts.slice(0, w).map((p) => p[i]);
+    }
+    return out;
+  }
+  const deltas = c.dv || decodeColumn({r: c.dr}, n), scale = 10 ** c.d;
+  for (let i = 0, acc = 0; i < n; i++) {
+    if (deltas[i] == null) { out[i] = null; continue; }
+    acc += deltas[i];
+    out[i] = c.d ? acc / scale : acc;
+  }
+  return out;
+}
+
+const NONE = Object.freeze([]);
+/** Add the derived values the Snapshot class computes (packwatch/model.py, DERIVED), in the same order. */
+function deriveReading(s, benign) {
+  const c = s.cells?.length ? s.cells : null, t = s.temps?.length ? s.temps : null, x = s.extra || {};
+  const lo = c ? Math.min(...c) : x.cell_min ?? null, hi = c ? Math.max(...c) : x.cell_max ?? null;
+  const i = s.current, rem = s.remaining_ah;
+  const serious = (list) => (list?.some((f) => !benign.has(f)) ? list.filter((f) => !benign.has(f)) : NONE);
+  return Object.assign(s, {
+    power: isNum(s.voltage) && isNum(i) ? round(s.voltage * i, 1) : null,
+    cell_min: lo, cell_max: hi,
+    cell_min_index: c ? c.indexOf(lo) + 1 : x.cell_min_index ?? null,
+    cell_max_index: c ? c.indexOf(hi) + 1 : x.cell_max_index ?? null,
+    cell_avg: c ? round(c.reduce((a, b) => a + b, 0) / c.length, 1) : null,
+    cell_spread: lo == null || hi == null ? null : hi - lo,
+    temp_min: t ? Math.min(...t) : x.temp_min ?? null,
+    temp_max: t ? Math.max(...t) : x.temp_max ?? null,
+    remaining_wh: rem == null || s.voltage == null ? null : round(rem * s.voltage, 1),
+    time_to_empty_h: rem == null || !i || i >= -0.05 ? null : round(rem / -i, 2),
+    time_to_full_h: rem == null || s.full_ah == null || !i || i <= 0.05 ? null : round(Math.max(s.full_ah - rem, 0) / i, 2),
+    serious_faults: serious(s.faults), serious_alarms: serious(s.alarms),
+  });
+}
+
+/** Readings of one file as snapshot dicts (as /now or the stream send them), oldest first. */
+function decodeReadings(f, shift, benign) {
+  const cols = Object.entries(f.cols).map(([k, c]) => [k, decodeColumn(c, f.n)]);
+  const extras = cols.filter(([k]) => k.startsWith('extra.')), plain = new Map(cols.filter(([k]) => !k.startsWith('extra.')));
+  const out = new Array(f.n);
+  for (let i = 0; i < f.n; i++) {
+    const s = {};
+    for (const k of f.order) {
+      if (k === 'device_id') s[k] = f.device;
+      else if (k === 'extra') { s.extra = {}; for (const [name, v] of extras) if (v[i] != null) s.extra[name.slice(6)] = v[i]; }
+      else s[k] = plain.has(k) ? plain.get(k)[i] : null;
+    }
+    s.ts += shift;
+    out[i] = deriveReading(s, benign);
+  }
+  return out;
+}
+
+/** Bucketed history, as Database.history in packwatch/storage/db.py: avg/min/max per bucket, cells of each bucket's last reading. */
+function demoHistory(rows, from, to, points, fields, withCells) {
+  let bucket = Math.max(1, Math.max(to - from, 1) / Math.max(points, 1));
+  bucket = DEMO_BUCKETS.find((b) => bucket <= b * 1.01) ?? (Math.floor(bucket / 86400) + 1) * 86400;
+  const keys = fields.map((f) => DEMO_COLUMNS[f]), out = [];
+  let cur = null, acc = null;
+  const close = () => {
+    if (!cur) return;
+    fields.forEach((f, j) => { const [sum, n, lo, hi] = acc[j]; cur[f] = n ? sum / n : null; cur[f + '_min'] = n ? lo : null; cur[f + '_max'] = n ? hi : null; });
+    if (withCells) { cur.cells = cur._cells?.cells || null; cur.balancing = cur._cells?.balancing?.length ? cur._cells.balancing : null; delete cur._cells; }
+  };
+  for (let i = lowerBound(rows, from); i < rows.length && rows[i].ts <= to; i++) {
+    const r = rows[i], t = Math.floor(r.ts / bucket) * bucket;
+    if (!cur || cur.t !== t) { close(); cur = {t, n: 0, last_ts: r.ts}; acc = fields.map(() => [0, 0, Infinity, -Infinity]); out.push(cur); }
+    cur.n++; cur.last_ts = r.ts;
+    keys.forEach((k, j) => {
+      const v = r[k], a = acc[j];
+      if (isNum(v)) { a[0] += v; a[1]++; if (v < a[2]) a[2] = v; if (v > a[3]) a[3] = v; }
+    });
+    if (withCells && r.cells?.length) cur._cells = r;
+  }
+  close();
+  return {bucket, source: 'samples', fields, rows: out};
+}
+
+/** Per-day energy and extremes, as the hourly rollups and Database.daily compute them. */
+function demoDaily(rows, days) {
+  const since = Math.floor((now() - days * 86400) / 3600) * 3600, out = new Map();
+  const lower = (d, k, v) => { if (isNum(v) && (d[k] == null || v < d[k])) d[k] = v; };
+  const upper = (d, k, v) => { if (isNum(v) && (d[k] == null || v > d[k])) d[k] = v; };
+  let prev = null;
+  for (let i = Math.max(0, lowerBound(rows, since) - 1); i < rows.length; i++) {
+    const r = rows[i];
+    if (r.ts >= since) {
+      const day = localDay(Math.floor(r.ts / 3600) * 3600);
+      let d = out.get(day);
+      if (!d) out.set(day, d = {day, samples: 0, energy_in_wh: 0, energy_out_wh: 0, ah_in: 0, ah_out: 0, soc_min: null, soc_max: null, v_min: null, v_max: null,
+        i_min: null, i_max: null, cell_min: null, cell_max: null, spread_max: null, temp_min: null, temp_max: null, cycles: null});
+      d.samples++;
+      lower(d, 'soc_min', r.soc); upper(d, 'soc_max', r.soc); lower(d, 'v_min', r.voltage); upper(d, 'v_max', r.voltage);
+      lower(d, 'i_min', r.current); upper(d, 'i_max', r.current); lower(d, 'cell_min', r.cell_min); upper(d, 'cell_max', r.cell_max);
+      upper(d, 'spread_max', r.cell_spread); lower(d, 'temp_min', r.temp_min); upper(d, 'temp_max', r.temp_max); upper(d, 'cycles', r.cycles);
+      const dt = prev ? r.ts - prev.ts : 0; // trapezoid rule; gaps over 10 minutes are not integrated
+      if (dt > 0 && dt <= 600 && [prev.voltage, prev.current, r.voltage, r.current].every(isNum)) {
+        const p = (prev.voltage * prev.current + r.voltage * r.current) / 2, a = (prev.current + r.current) / 2, hrs = dt / 3600;
+        if (p >= 0) d.energy_in_wh += p * hrs; else d.energy_out_wh -= p * hrs;
+        if (a >= 0) d.ah_in += a * hrs; else d.ah_out -= a * hrs;
+      }
+    }
+    prev = r;
+  }
+  return [...out.values()].map((d) => ({...d, energy_in_wh: round(d.energy_in_wh, 1), energy_out_wh: round(d.energy_out_wh, 1),
+    ah_in: round(d.ah_in, 2), ah_out: round(d.ah_out, 2)}));
+}
+
+/* Exports, as packwatch/storage/export.py writes them. */
+const EXPORT_BASE = ['time', 'ts', 'device_id', 'source', 'voltage', 'current', 'power', 'soc', 'soh', 'remaining_ah', 'full_ah', 'rated_ah',
+  'remaining_wh', 'cycles', 'status', 'cell_min', 'cell_min_index', 'cell_max', 'cell_max_index', 'cell_avg', 'cell_spread'];
+const EXPORT_TAIL = ['temp_min', 'temp_max', 'temp_mos', 'temp_ambient', 'charge_fet', 'discharge_fet', 'balancing', 'faults', 'alarms',
+  'fault_bits', 'alarm_bits', 'protection_bits', 'charge_voltage_limit', 'charge_current_limit', 'discharge_voltage_limit',
+  'discharge_current_limit', 'total_charge_ah', 'total_discharge_ah', 'packs'];
+const INFLUX_FIELDS = ['voltage', 'current', 'power', 'soc', 'soh', 'remaining_ah', 'full_ah', 'cell_min', 'cell_max', 'cell_avg', 'cell_spread',
+  'temp_min', 'temp_max', 'temp_mos', 'temp_ambient', 'charge_voltage_limit', 'charge_current_limit', 'discharge_voltage_limit',
+  'discharge_current_limit', 'total_charge_ah', 'total_discharge_ah'];
+function isoTime(ts, utc) {
+  const d = new Date(Math.floor(ts) * 1000);
+  if (utc) return d.toISOString().slice(0, 19) + '+00:00';
+  return `${localDay(ts)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+const csvLine = (values) => values.map((v) => {
+  if (v == null) return '';
+  const s = String(v);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}).join(',') + '\n';
+/** json.dumps with Python's default separators, for dicts inside CSV cells and JSON Lines. */
+const pyJson = (v) => (Array.isArray(v) ? `[${v.map(pyJson).join(', ')}]`
+  : v && typeof v === 'object' ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${pyJson(x)}`).join(', ')}}` : JSON.stringify(v ?? null));
+const pyFloat = (v) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+const lpEscape = (s) => s.replace(/[, =]/g, (c) => '\\' + c);
+const hexBits = (v, w) => (v == null ? null : '0x' + v.toString(16).padStart(w, '0'));
+function flatReading(s, cells, temps, utc) {
+  const d = {...s, time: isoTime(s.ts, utc), ts: round(s.ts, 3), charge_fet: s.charge_fet == null ? null : +s.charge_fet,
+    discharge_fet: s.discharge_fet == null ? null : +s.discharge_fet, balancing: (s.balancing || []).join(','), faults: (s.faults || []).join('; '),
+    alarms: (s.alarms || []).join('; '), fault_bits: hexBits(s.fault_bits, 8), alarm_bits: hexBits(s.alarm_bits, 8), protection_bits: hexBits(s.protection_bits, 4)};
+  for (let i = 0; i < cells; i++) d[`cell${i + 1}`] = s.cells?.[i] ?? null;
+  for (let i = 0; i < temps; i++) d[`temp${i + 1}`] = s.temps?.[i] ?? null;
+  return d;
+}
+function influxLine(s) {
+  const f = [];
+  for (const k of INFLUX_FIELDS) if (isNum(s[k])) f.push(`${k}=${pyFloat(s[k])}`);
+  if (s.cycles != null) f.push(`cycles=${s.cycles}i`);
+  for (const k of ['charge_fet', 'discharge_fet']) if (s[k] != null) f.push(`${k}=${s[k] ? 'true' : 'false'}`);
+  for (const k of ['fault_bits', 'alarm_bits']) if (s[k] != null) f.push(`${k}=${s[k]}i`);
+  (s.cells || []).forEach((mv, i) => f.push(`cell${i + 1}=${mv}i`));
+  (s.temps || []).forEach((t, i) => f.push(`temp${i + 1}=${pyFloat(t)}`));
+  if (!f.length) return '';
+  return `battery,device=${lpEscape(s.device_id)} ${f.join(',')} ${(BigInt(Math.round(s.ts * 1000)) * 1000000n).toString()}\n`;
+}
+function tableText(rows, format, utc) {
+  if (format === 'json') return JSON.stringify(rows, null, 1);
+  if (format === 'jsonl') return rows.map((r) => pyJson(r) + '\n').join('');
+  if (!rows.length) return '';
+  const cols = Object.keys(rows[0]);
+  if (cols.includes('ts')) cols.unshift('time');
+  return csvLine(cols) + rows.map((r) => csvLine(cols.map((c) => (c === 'time' ? isoTime(r.ts, utc)
+    : r[c] && typeof r[c] === 'object' ? pyJson(r[c]) : r[c])))).join('');
+}
+
+function createDemo(base, repo) {
+  let data = null, loading = null, appended = 0;
+  const readings = {}, replay = {}, last = {}; // per device: readings oldest first, replay state, last replayed reading
+  const copy = (v) => structuredClone(v);
+
+  async function fetchJson(name) {
+    let res;
+    try { res = await fetch(new URL(name, base), {cache: 'no-cache'}); } catch { res = null; }
+    if (!res?.ok) throw new Error(`Cannot load the demo data (${name}${res ? ': ' + res.status : ''}).`);
+    return res.json();
+  }
+  async function load() {
+    const index = await fetchJson('index.json'), v = Math.round(index.built), shift = Math.round(now() - index.built);
+    shiftTimes(index, new Set(index.ts_keys), shift, index.built - 400 * 86400, index.built + 400 * 86400);
+    const benign = new Set(index.benign_flags);
+    await Promise.all(Object.entries(index.devices).map(async ([id, d]) => {
+      const [hist, rec] = await Promise.all([fetchJson(`${d.samples}?v=${v}`), fetchJson(`${d.live}?v=${v}`)]);
+      readings[id] = decodeReadings(hist, shift, benign);
+      replay[id] = {rows: decodeReadings(rec, 0, benign), next: 0, interval: rec.interval, timer: 0};
+      const cfg = d.config; // the BMS clock follows the moved clock too
+      for (const x of [cfg.latest?.clock, ...cfg.history.filter((h2) => h2.kind === 'clock')]) if (x?.data?.clock) x.data.clock = localClock(x.ts);
+    }));
+    data = index;
+  }
+  const ready = () => (loading ??= load().catch((e) => { loading = null; throw e; }));
+
+  const lastOk = (x) => ({...x, last_ok: last[x.id]?.ts ?? x.last_ok});
+  const current = (id) => last[id] || readings[id][readings[id].length - 1] || null;
+
+  /** One API answer; path and query as the real server takes them (docs/api.md). */
+  function answer(path, method) {
+    if (method !== 'GET') throw Object.assign(httpError(403, DEMO_MSG), {kind: 'warn'});
+    const u = new URL(path, 'http://demo.invalid/'), q = u.searchParams, p = u.pathname;
+    const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d);
+    const range = (hours) => {
+      const to = num('to', now()), from = q.has('from') ? num('from') : to - num('hours', hours) * 3600;
+      if (!(from < to)) throw httpError(400, 'from must be before to');
+      return [from, to];
+    };
+    const events = (id) => {
+      const sev = {info: 0, warning: 1, critical: 2}, min = sev[q.get('severity')] ?? 0, kinds = (q.get('kinds') || '').split(',').filter(Boolean);
+      const from = num('from', 0), to = num('to', now() + 1);
+      return data.events.filter((e) => (!id || e.device_id === id) && e.ts >= from && e.ts <= to && sev[e.severity] >= min && (!kinds.length || kinds.includes(e.kind)))
+        .slice(0, Math.min(num('limit', 300), 100000)).map(copy);
+    };
+    if (p === '/auth') return copy(data.auth);
+    if (p === '/overview') { const o = copy(data.overview); o.devices = o.devices.map(lastOk); return o; }
+    if (p === '/devices') return copy(data.devices_view).map(lastOk);
+    if (p === '/events') return events(q.get('device'));
+    if (p === '/stats') {
+      const st = copy(data.stats);
+      st.samples += appended;
+      st.last_sample = Math.max(...Object.values(readings).map((r) => r[r.length - 1]?.ts || 0));
+      return st;
+    }
+    const m = p.match(/^\/devices\/([^/]+)(?:\/([a-z]+))?$/);
+    const id = m && decodeURIComponent(m[1]), d = m && data.devices[id];
+    if (m && !d) throw httpError(404, `no device '${id}'`);
+    switch (m && (m[2] || 'view')) {
+      case 'view': return lastOk(copy(data.devices_view.find((x) => x.id === id)));
+      case 'now': { const s = current(id); return {...copy(d.now), snapshot: copy(s), age: s ? round(now() - s.ts, 1) : null}; }
+      case 'history': {
+        const [from, to] = range(24), fields = (q.get('fields') || 'voltage,current,power,soc,cell_min,cell_max,cell_spread,temp_max,temp_mos').split(',');
+        const h2 = demoHistory(readings[id], from, to, clamp(Math.trunc(num('points', 600)), 10, 5000), fields.filter((f) => Object.hasOwn(DEMO_COLUMNS, f)), q.get('cells') === '1');
+        return {device: id, from, to, ...h2};
+      }
+      case 'samples': { const [from, to] = range(1), r = readings[id]; return r.slice(lowerBound(r, from), lowerBound(r, to + 1e-9)).slice(0, Math.min(num('limit', 2000), 20000)).map(copy); }
+      case 'events': return events(id);
+      case 'counters': return copy(d.counters);
+      case 'config': return copy(d.config);
+      case 'daily': return demoDaily(readings[id], Math.min(num('days', 30), 3650));
+      case 'analytics': { // captured for the Health page's periods; the nearest one for any other
+        const hours = num('hours', 168), k = Object.keys(d.analytics).reduce((a, b) => (Math.abs(b - hours) < Math.abs(a - hours) ? b : a));
+        return copy(d.analytics[k]);
+      }
+      case 'raw': return [];
+      case 'cloud': if (!d.cloud) throw httpError(400, 'cloud relay is for Wi-Fi module devices'); return copy(d.cloud);
+      default: throw httpError(404, 'not found');
+    }
+  }
+
+  /** Replay one recorded reading as if it had just arrived; readings loop when the recording ends. */
+  function emit(id) {
+    const r = replay[id], src = r.rows[r.next++ % r.rows.length];
+    const s = {...src, cells: [...src.cells], temps: [...src.temps], extra: {...src.extra}, ts: now()};
+    readings[id].push(s);
+    appended++;
+    last[id] = s;
+    onSnapshot(copy(s));
+  }
+
+  /** The export the server would stream, built from the recorded readings. */
+  function exportFile({device, table, format, range: period, utc, from, to}) {
+    let start = 0, end = now();
+    if (period === 'custom') [start, end] = [from, to];
+    else if (period !== 'all') start = end - Number(period) * 3600;
+    let text;
+    if (table === 'samples') {
+      const rows = (device ? [device] : Object.keys(readings)).flatMap((id) => readings[id].slice(lowerBound(readings[id], start), lowerBound(readings[id], end + 1e-9)));
+      if (!device) rows.sort((a, b) => a.ts - b.ts);
+      if (format === 'csv') {
+        const cells = Math.max(0, ...rows.map((s) => s.cells?.length || 0)), temps = Math.max(0, ...rows.map((s) => s.temps?.length || 0));
+        const cols = [...EXPORT_BASE, ...Array.from({length: cells}, (_, i) => `cell${i + 1}`), ...Array.from({length: temps}, (_, i) => `temp${i + 1}`), ...EXPORT_TAIL];
+        text = csvLine(cols) + rows.map((s) => { const f = flatReading(s, cells, temps, utc); return csvLine(cols.map((c) => f[c])); }).join('');
+      } else if (format === 'jsonl') text = rows.map((s) => JSON.stringify(s) + '\n').join('');
+      else if (format === 'json') text = '[' + rows.map((s) => '\n' + JSON.stringify(s)).join(',') + '\n]\n';
+      else text = rows.map(influxLine).join('');
+    } else {
+      if (format === 'influx') throw httpError(400, 'influx export is for samples only');
+      if (table !== 'events' && !device) throw httpError(400, `${table} export needs a device`);
+      const rows = table === 'events' ? data.events.filter((e) => (!device || e.device_id === device) && e.ts >= start && e.ts <= end).reverse()
+        : table === 'counters' ? data.devices[device].counters.history.slice().reverse() : demoDaily(readings[device], Math.floor((end - start) / 86400) + 1);
+      text = tableText(rows, format, utc);
+    }
+    const ext = {csv: 'csv', jsonl: 'jsonl', json: 'json', influx: 'lp'}[format];
+    const type = {csv: 'text/csv', jsonl: 'application/x-ndjson', json: 'application/json', influx: 'text/plain'}[format];
+    const e = new Date(end * 1000), stamp = `${localDay(end).replace(/-/g, '')}-${pad2(e.getHours())}${pad2(e.getMinutes())}`;
+    return {name: `packwatch-${device || 'all'}-${table}-${stamp}.${ext}`, type, text};
+  }
+
+  return {
+    async request(path, method, quiet) {
+      try {
+        await ready();
+        return answer(path, method);
+      } catch (err) {
+        if (!quiet) toast(err.message, err.kind || 'error');
+        throw err;
+      }
+    },
+    stream() {
+      setLive('demo');
+      for (const [id, r] of Object.entries(replay)) {
+        clearInterval(r.timer);
+        emit(id); // as the server sends the latest reading on connect
+        r.timer = setInterval(() => emit(id), clamp(r.interval, 2, 5) * 1000);
+      }
+    },
+    download(st) {
+      try {
+        const f = exportFile(st), url = URL.createObjectURL(new Blob([f.text], {type: `${f.type};charset=utf-8`}));
+        const a = h('a', {href: url, download: f.name, hidden: true});
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      } catch (err) { toast(err.message, 'error'); }
+    },
+    banner: () => h('aside', {class: 'demo-banner', 'aria-label': 'About this demo'}, icon('info'),
+      h('span', null, 'Demo with simulated batteries — install: ', h('code', null, 'pip install packwatch')),
+      repo ? h('a', {href: repo, rel: 'noopener'}, 'Source on GitHub') : null),
+  };
 }
 
 /* ===================================================================== canvas plots */
@@ -1121,6 +1499,7 @@ function cloudCard(d) {
   }
   async function change(v) {
     if (busy || v === mode) return;
+    if (demo) { toast(DEMO_MSG, 'warn'); return draw({...d.cloud, mode}); }
     if (v === 'mirror' && !confirm('Mirror lets the vendor cloud send any command to the BMS, including settings changes. Turn it on?')) return draw({...d.cloud, mode});
     busy = true;
     try {
@@ -1143,7 +1522,7 @@ function bmsView(main) {
   const READS = [['status', 'Status'], ['settings', 'Settings'], ['info', 'Identity'], ['counters', 'Counters'], ['totals', 'Totals'], ['clock', 'Clock']];
   const buttons = READS.map(([what, text]) => h('button', {type: 'button', class: 'btn', 'data-what': what, onclick: () => read(what)}, text));
   main.append(h('div', {class: 'page-head'}, h('h1', null, `BMS · ${d.name}`)),
-    cloud?.el,
+    ...(cloud ? [cloud.el] : []), // append() would show a missing card as the text "undefined"
     h('div', {class: 'two-col'}, card({title: 'Identity'}, identity), card({title: 'Connection'}, link)),
     card({title: 'Read now', sub: 'Ask the BMS for fresh data now. Reads only: packwatch never writes to the BMS.'}, h('div', {class: 'btn-row'}, buttons), result),
     settings);
@@ -1230,8 +1609,8 @@ function exportView(main) {
     problem.textContent = err;
     if (err) link.setAttribute('aria-disabled', 'true'); else link.removeAttribute('aria-disabled');
     link.classList.toggle('is-disabled', !!err);
-    if (err) link.removeAttribute('href'); else link.href = url;
-    urlBox.textContent = location.origin + url.replace(/token=[^&]+/, 'token=…');
+    if (err) link.removeAttribute('href'); else link.href = demo ? '#/export' : url; // the demo builds the file in the browser
+    urlBox.textContent = demo ? `http://localhost:8080/api/v1/export?${q}` : location.origin + url.replace(/token=[^&]+/, 'token=…');
     fmtHelp.textContent = FORMATS[st.format];
     tableHelp.textContent = TABLES[st.table];
   }
@@ -1248,7 +1627,10 @@ function exportView(main) {
     h('div', {class: 'full'}, h('span', {class: 'label'}, 'Same export from a script'), urlBox));
   fromIn.addEventListener('change', () => { st.from = new Date(fromIn.value).getTime() / 1000; update(); });
   toIn.addEventListener('change', () => { st.to = new Date(toIn.value).getTime() / 1000; update(); });
-  link.addEventListener('click', (e) => { if (link.classList.contains('is-disabled')) e.preventDefault(); });
+  link.addEventListener('click', (e) => {
+    if (link.classList.contains('is-disabled') || demo) e.preventDefault();
+    if (demo && !link.classList.contains('is-disabled')) demo.download(st);
+  });
   const stats = h('div', null, h('p', {class: 'muted'}, 'Loading'));
   main.append(h('div', {class: 'page-head'}, h('h1', null, 'Export')),
     h('div', {class: 'two-col wide-left'}, card({title: 'Download data', sub: 'Exports stream straight from the database, so large ranges work. Parquet and SQLite copies are available from the command line (packwatch export).'}, form),
@@ -1297,6 +1679,7 @@ function systemView(main) {
     const input = h('input', {type: 'password', id: 'token', autocomplete: 'off', spellcheck: 'false', placeholder: token ? 'A token is saved in this browser' : 'Paste the web token'});
     const save = async (e) => {
       e.preventDefault();
+      if (demo) return toast(DEMO_MSG, 'warn');
       token = input.value.trim();
       store.set('token', token || null);
       try { S.auth = await api('/auth', {quiet: true}); } catch { /* shown below */ }
@@ -1434,6 +1817,7 @@ async function start() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (demo) $('#main').before(demo.banner());
   updateThemeButton();
   darkQuery.addEventListener('change', updateThemeButton);
   $('#theme').addEventListener('click', () => setTheme((root.dataset.theme ? root.dataset.theme === 'dark' : darkQuery.matches) ? 'light' : 'dark'));

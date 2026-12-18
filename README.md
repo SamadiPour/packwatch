@@ -26,6 +26,8 @@ under many brands, plus Xiaoxiang and Overkill Solar boards.
 
 ## Quick start
 
+Live demo: https://samadipour.github.io/packwatch/
+
 ```bash
 pip install 'packwatch[ble]'          # add [serial], [parquet] or [all] as needed
 packwatch demo                        # try the dashboard with simulated batteries

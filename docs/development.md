@@ -7,6 +7,7 @@
 | Lint, types | `ruff check src tests custom_components && mypy` |
 | Coverage | `coverage run -m pytest && coverage report` |
 | Dashboard with fake data | `packwatch demo --port 8080` |
+| Static demo (GitHub Pages) | `python scripts/build_pages.py` writes `site/`; serve it with `python -m http.server -d site`. The `Demo` workflow publishes it on every change to `src/packwatch/` |
 | Simulated hardware | `packwatch simulate tcp --listen 127.0.0.1:8899` then `packwatch read --tcp 127.0.0.1:8899`; `packwatch simulate module --server 127.0.0.1:1883` against `packwatch wifi` |
 | Decode a frame | `packwatch decode 01781000...` |
 | Home Assistant tests | `uv venv --python 3.13 .havenv && uv pip install --python .havenv -e . pytest-homeassistant-custom-component`, then `.havenv/bin/python -m pytest -o addopts="" tests/ha` |
@@ -28,6 +29,7 @@ src/packwatch/
   cli/          command line
 custom_components/packwatch/   Home Assistant integration
 tests/                         pytest (asyncio), synthetic data only
+scripts/build_pages.py         static dashboard demo (GitHub Pages)
 ```
 
 ## Testing against hardware without risk
