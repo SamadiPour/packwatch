@@ -63,7 +63,7 @@ def test_no_write_builders_in_codebase():
     root = pathlib.Path(__file__).parents[1] / "src" / "packwatch"
     offenders = []
     for path in root.rglob("*.py"):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         if re.search(r"bytes\(\[\s*(?:0x)?[Dd][Dd]\s*,\s*0x5[Aa]", text) or re.search(r"\[addr\w*,\s*FC_WRITE", text):
             offenders.append(str(path))
     assert offenders == []

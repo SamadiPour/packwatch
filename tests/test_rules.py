@@ -137,6 +137,6 @@ def test_config_validation(tmp_path, monkeypatch):
 def test_example_config_is_valid():
     import tomllib
     from importlib import resources
-    data = tomllib.loads(resources.files("packwatch.cli").joinpath("example.toml").read_text())
+    data = tomllib.loads(resources.files("packwatch.cli").joinpath("example.toml").read_text(encoding="utf-8"))
     cfg = from_dict(data)
     assert cfg.devices[0].transport == "simulator"

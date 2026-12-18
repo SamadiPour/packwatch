@@ -459,12 +459,12 @@ async def cmd_events(args: argparse.Namespace) -> int:
 
 
 def cmd_config(args: argparse.Namespace) -> int:
-    template = resources.files("packwatch.cli").joinpath("example.toml").read_text()
+    template = resources.files("packwatch.cli").joinpath("example.toml").read_text(encoding="utf-8")
     if args.action == "init":
         dest = Path(args.path or "packwatch.toml")
         if dest.exists() and not args.force:
             raise SystemExit(f"{dest} exists (use --force to overwrite)")
-        dest.write_text(template)
+        dest.write_text(template, encoding="utf-8")
         print(f"wrote {dest}")
     elif args.action == "check":
         cfg = get_config(args.path or args.config)

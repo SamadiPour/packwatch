@@ -114,9 +114,14 @@ class Database:
             except asyncio.CancelledError:
                 pass
         await self.flush()
-        if self._conn:
-            await asyncio.to_thread(self._conn.close)
-            self._conn = None
+        await asyncio.to_thread(self._close_sync)
+
+    def _close_sync(self) -> None:
+        # Under the lock: closing while another thread runs a statement on the connection crashes sqlite3.
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
 
     @property
     def conn(self) -> sqlite3.Connection:

@@ -206,7 +206,7 @@ def resolve_secret(value: Any) -> Any:
             return os.environ.get(value[4:], "")
         if value.startswith("file:"):
             try:
-                return Path(value[5:]).read_text().strip()
+                return Path(value[5:]).read_text(encoding="utf-8").strip()
             except OSError as e:
                 raise ConfigError(f"cannot read secret file {value[5:]}: {e}") from e
     return value

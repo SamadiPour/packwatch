@@ -246,7 +246,7 @@ async def export(db: Database, fmt: str, table: str = "samples", device_id: str 
 
     def write() -> int:
         n = 0
-        with open(path, "w", newline="") as f:
+        with open(path, "w", newline="", encoding="utf-8") as f:
             for c in chunks:
                 f.write(c)
                 n += 1
@@ -307,7 +307,7 @@ async def import_file(db: Database, path: str | Path, device_id: str | None = No
     def read() -> list[Snapshot]:
         p = Path(path)
         out = []
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         if p.suffix == ".csv":
             for d in csv.DictReader(io.StringIO(text)):
                 out.append(snapshot_from_flat(d))
