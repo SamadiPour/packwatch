@@ -63,7 +63,7 @@ See [storage.md](storage.md). `path` (`packwatch.db`, relative to `data_dir`), `
 |---|---|---|
 | `enabled` | `true` | |
 | `listen` | `127.0.0.1:8080` | Use `0.0.0.0:8080` for other machines, then set a token |
-| `token` | empty | Needed for changes (manual read, cloud mode, sinks). Without a token, changes are allowed only when listening on loopback |
+| `token` | empty | Needed for changes (manual read, cloud mode, sinks). Without a token, changes are allowed only when listening on loopback and the request did not pass a reverse proxy (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) |
 | `auth` | `changes` | `changes`: token for changes; `all`: token for every request; `none` |
 | `cors` | `false` | Allow cross-origin requests |
 

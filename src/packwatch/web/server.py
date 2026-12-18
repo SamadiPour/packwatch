@@ -130,8 +130,10 @@ class WebServer:
         if cfg.auth == "none" or (cfg.auth == "changes" and not change):
             return True
         if not cfg.token:
-            # No token set: reads are open; changes only when the server listens on loopback only.
-            return not change or self.host in ("127.0.0.1", "::1", "localhost")
+            # No token set: reads are open; changes only when the server listens on loopback and the request did
+            # not come through a reverse proxy (which would make every client look local).
+            proxied = any(h in req.headers for h in ("x-forwarded-for", "forwarded", "x-real-ip"))
+            return not change or (self.host in ("127.0.0.1", "::1", "localhost") and not proxied)
         return hmac.compare_digest(req.token, cfg.token)
 
     async def _read_request(self, reader: asyncio.StreamReader) -> Request:

@@ -4,7 +4,7 @@ Base: `http://<web.listen>`. JSON everywhere. Times are epoch seconds. Range par
 (epoch) or `hours` (back from now).
 
 Reads need no token unless `web.auth = "all"`. Changes (marked ✎) need `Authorization: Bearer <token>`
-(or `?token=`) unless the server listens on loopback without a token. Nothing in this API can write
+(or `?token=`) unless the server listens on loopback without a token and the request did not come through a reverse proxy. Nothing in this API can write
 to a BMS.
 
 | Method | Path | Returns |

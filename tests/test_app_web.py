@@ -85,6 +85,17 @@ async def test_manual_read_on_loopback_without_token(app):
     assert status == 400
 
 
+async def test_proxied_request_needs_token(app):
+    def go():
+        req = urllib.request.Request(f"http://127.0.0.1:{app.web.port}/api/v1/devices/sim/read", method="POST",
+                                     data=b'{"what":"status"}', headers={"X-Forwarded-For": "192.168.1.50"})
+        try:
+            return urllib.request.urlopen(req, timeout=10).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    assert await asyncio.to_thread(go) == 401  # behind a reverse proxy, loopback does not mean local
+
+
 async def test_token_required_when_set(app):
     app.cfg.web.token = "t0ken"
     status, _, _ = await http(app, "/api/v1/devices/sim/read", "POST", {"what": "status"})
@@ -122,6 +133,7 @@ async def test_wifi_device_cloud_toggle(make_config, broker):
     try:
         await wait_for(lambda: a.runners["w"].last_snapshot is not None)
         assert a.runners["w"].link.module_id == SIM_CLIENT_ID
+        await wait_for(lambda: a.runners["w"].info.module_firmware == "JBD.SIM.01.000")
         status, body, _ = await http(a, "/api/v1/devices/w/cloud", "PUT", {"mode": "readonly"})
         assert status == 200
         await wait_for(lambda: len(broker.clients) == 1)

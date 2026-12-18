@@ -68,7 +68,8 @@ class DeviceRunner:
             "id": self.cfg.id, "name": self.cfg.name, "transport": self.cfg.transport, "state": self.state,
             "error": self.error, "protocol": getattr(self.driver, "protocol", None),
             "capabilities": sorted(self.driver.capabilities), "last_ok": self.last_ok or None,
-            "interval": self.cfg.status_interval(), "link": self.link.describe(), "info": self.info.to_dict(),
+            "interval": self.cfg.status_interval(), "unanswered": self.misses, "link": self.link.describe(),
+            "info": self.info.to_dict(),
         }
 
     def _set_state(self, state: str, error: str | None = None) -> None:
@@ -138,6 +139,7 @@ class DeviceRunner:
             info = await self.driver.probe()
             if not self.driver.capabilities:
                 raise LinkError("the BMS did not answer")
+            info.module_firmware = info.module_firmware or self.info.module_firmware
             self.info = info
             self.sink.on_info(self.id, info)
             now = time.monotonic()

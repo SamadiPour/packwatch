@@ -146,14 +146,20 @@ class App(Sink):
         mode = self.overrides.get(f"cloud:{d.id}") or d.cloud or self.cfg.wifi.cloud
         link = WifiModuleLink(d.address, name=d.name, settle_seconds=self.cfg.wifi.settle_seconds,
                               cloud_mode=CloudMode(mode))
-        link.on_login = lambda login, _id=d.id: self._spawn(self.event(Event(
-            _id, "link", f"Wi-Fi module logged in (firmware {login.module_firmware}, BMS {login.bms_name})",
-            data={"module_firmware": login.module_firmware, "bms_name": login.bms_name})))
+        link.on_login = lambda login, _id=d.id: self._on_login(_id, login)
         link.on_info = lambda info, _id=d.id: self.on_info(_id, info)
         link.on_cloud_event = lambda kind, msg, data, _id=d.id: self._spawn(self.event(
             Event(_id, kind, msg, Severity.WARNING, data=data)))
         self.wifi_links[d.address.lower()] = link
         return link
+
+    def _on_login(self, device_id: str, login: Any) -> None:
+        r = self.runners.get(device_id)
+        if r is not None and login.module_firmware:
+            r.info.module_firmware = login.module_firmware
+        self._spawn(self.event(Event(
+            device_id, "link", f"Wi-Fi module logged in (firmware {login.module_firmware}, BMS {login.bms_name})",
+            data={"module_firmware": login.module_firmware, "bms_name": login.bms_name})))
 
     def _resolve_module(self, client_id: str, peer: str) -> WifiModuleLink | None:
         key = client_id.lower()
