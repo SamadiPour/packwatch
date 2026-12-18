@@ -1,0 +1,15 @@
+# Home Assistant test environment (CI job "home-assistant"; docs/development.md).
+# pytest-homeassistant-custom-component pins Home Assistant itself; the rest are the Bluetooth stack's
+# packages that Home Assistant loads for the integration but that the test package does not install.
+pytest-homeassistant-custom-component==0.13.316
+aiousbwatcher==1.1.1
+bleak==2.1.1
+bleak-retry-connector==4.4.3
+bluetooth-adapters==2.1.0
+bluetooth-auto-recovery==1.5.3
+bluetooth-data-tools==1.28.4
+dbus-fast==3.1.2
+habluetooth==5.8.0
+home-assistant-bluetooth==1.13.1
+pyserial==3.5
+usb-devices==0.5.1
