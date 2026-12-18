@@ -42,8 +42,13 @@ class EventDetector:
         out: list[Event] = []
         ctx = _ctx(s)
 
+        fields = (("voltage", s.voltage), ("current", s.current), ("soc", s.soc), ("cell_min", s.cell_min),
+                  ("cell_max", s.cell_max), ("cell_min_index", s.cell_min_index), ("cell_max_index", s.cell_max_index))
+        at = {k: v for k, v in fields if v is not None}
+
         def ev(kind: str, msg: str, sev: Severity = Severity.INFO, **data: Any) -> None:
-            out.append(Event(s.device_id, kind, f"{msg} ({ctx})" if ctx else msg, sev, s.ts, data))
+            # "at": the pack's state at that moment, for displays; the message carries the same in words.
+            out.append(Event(s.device_id, kind, f"{msg} ({ctx})" if ctx else msg, sev, s.ts, {**data, "at": at}))
 
         for attr, kind, sev in (("faults", "protection", Severity.CRITICAL), ("alarms", "alarm", Severity.WARNING)):
             before, now = set(getattr(old, attr)), set(getattr(s, attr))

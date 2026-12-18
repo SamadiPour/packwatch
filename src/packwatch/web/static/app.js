@@ -108,6 +108,9 @@ const ICON = {
   logo: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="17" height="11" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M21.6 10.2v3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M5.8 12h2.6l1.5-3 2.2 6 1.5-3h2.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.6v2.2M12 19.2v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.6 12h2.2M19.2 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  tick: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m8 12.4 2.7 2.6L16.2 9.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5.5M12 7.6v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   warning: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.8 19.5h18.4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.5v4.5M12 16.8v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   critical: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 7.5v5.5M12 16.3v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -1050,15 +1053,241 @@ function kvGroups(obj) {
     loose.length ? h('div', {class: 'kv-group'}, h('h3', null, 'Other'), kvObject(Object.fromEntries(loose))) : null);
 }
 
+/* ---- dropdowns ----
+   Every <select> is shown as an app-styled dropdown: a button and a list drawn by the page. The <select> stays,
+   hidden, as the source of truth, so code that reads .value or listens for "change" works unchanged. Any select
+   added to the page later is enhanced automatically (see watchSelects). */
+
+let ddSeq = 0;
+let ddOpen = null;  // the open dropdown's close function
+
+function enhanceSelect(sel) {
+  if (sel.dataset.dd) return;
+  sel.dataset.dd = '1';
+  const id = `dd${++ddSeq}`;
+  const label = h('span', {class: 'dd-label'});
+  const btn = h('button', {type: 'button', class: 'dd-btn', id: `${id}-btn`, 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
+    'aria-controls': `${id}-list`}, label, icon('chevron', 'dd-chev'));
+  const list = h('ul', {class: 'dd-list', id: `${id}-list`, role: 'listbox', tabindex: '-1', hidden: true});
+  const wrap = h('div', {class: 'dd'});
+  if (sel.getAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
+  sel.replaceWith(wrap);
+  wrap.append(btn, sel, list);  // the button first, so a wrapping <label> activates it
+  sel.classList.add('dd-native');
+  sel.tabIndex = -1;
+  sel.setAttribute('aria-hidden', 'true');
+  if (sel.id) for (const l of document.querySelectorAll(`label[for="${sel.id}"]`)) l.htmlFor = btn.id;
+
+  let active = -1;
+  const options = () => [...sel.options].filter((o) => !o.hidden);
+  const sync = () => { const o = sel.options[sel.selectedIndex]; label.textContent = o ? o.textContent : ''; btn.disabled = sel.disabled; };
+  // programmatic changes of value / selectedIndex / options keep the button in step
+  for (const prop of ['value', 'selectedIndex']) {
+    const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, prop);
+    Object.defineProperty(sel, prop, {configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); sync(); }});
+  }
+  new MutationObserver(sync).observe(sel, {childList: true, subtree: true, attributes: true, characterData: true});
+  sel.addEventListener('change', sync);
+
+  const setActive = (i) => {
+    const items = [...list.children];
+    if (!items.length) return;
+    active = Math.max(0, Math.min(items.length - 1, i));
+    items.forEach((li, k) => li.classList.toggle('is-active', k === active));
+    btn.setAttribute('aria-activedescendant', items[active].id);
+    items[active].scrollIntoView({block: 'nearest'});
+  };
+  const close = (focus = true) => {
+    if (list.hidden) return;
+    list.hidden = true;
+    wrap.classList.remove('is-open', 'opens-up');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.removeAttribute('aria-activedescendant');
+    if (ddOpen === close) ddOpen = null;
+    if (focus) btn.focus();
+  };
+  const choose = (i) => {
+    const o = options()[i];
+    if (o && o.value !== sel.value) { sel.value = o.value; sel.dispatchEvent(new Event('change', {bubbles: true})); }
+    close();
+  };
+  const open = () => {
+    if (ddOpen) ddOpen(false);
+    const opts = options();
+    list.replaceChildren(...opts.map((o, i) => h('li', {role: 'option', id: `${id}-o${i}`, class: o.selected ? 'is-selected' : '',
+      'aria-selected': o.selected ? 'true' : 'false', onclick: () => choose(i),
+      onmousemove: () => setActive(i)}, icon('tick', 'dd-tick'), h('span', null, o.textContent))));
+    list.hidden = false;
+    wrap.classList.add('is-open');
+    const r = btn.getBoundingClientRect();
+    wrap.classList.toggle('opens-up', window.innerHeight - r.bottom < Math.min(list.offsetHeight, 320) + 12 && r.top > window.innerHeight - r.bottom);
+    btn.setAttribute('aria-expanded', 'true');
+    setActive(Math.max(0, opts.findIndex((o) => o.selected)));
+    ddOpen = close;
+  };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); list.hidden ? open() : close(); });
+  // A click in the list must not reach a wrapping <label>: its default action would click the button and reopen the list.
+  list.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });
+  btn.addEventListener('keydown', (e) => {
+    const isOpen = !list.hidden, n = list.children.length;
+    if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+      e.preventDefault();
+      if (!isOpen) open(); else setActive(active + (e.key === 'ArrowDown' ? 1 : -1));
+    } else if (e.key === 'Home' && isOpen) { e.preventDefault(); setActive(0); }
+    else if (e.key === 'End' && isOpen) { e.preventDefault(); setActive(n - 1); }
+    else if ((e.key === 'Enter' || e.key === ' ') && isOpen) { e.preventDefault(); choose(active); }
+    else if (e.key === 'Escape' && isOpen) { e.preventDefault(); close(); }
+    else if (e.key === 'Tab' && isOpen) close(false);
+    else if (e.key.length === 1 && /\S/.test(e.key)) {  // type-ahead: jump to the next option starting with that letter
+      const opts = options(), from = isOpen ? active : sel.selectedIndex;
+      for (let k = 1; k <= opts.length; k++) {
+        const i = (from + k) % opts.length;
+        if (opts[i].textContent.trim().toLowerCase().startsWith(e.key.toLowerCase())) {
+          if (isOpen) setActive(i); else { sel.value = opts[i].value; sel.dispatchEvent(new Event('change', {bubbles: true})); }
+          break;
+        }
+      }
+    }
+  });
+  sync();
+}
+
+function watchSelects() {
+  document.querySelectorAll('select').forEach(enhanceSelect);
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.tagName === 'SELECT') enhanceSelect(n); else n.querySelectorAll?.('select').forEach(enhanceSelect);
+    }
+  }).observe(document.body, {childList: true, subtree: true});
+  document.addEventListener('click', () => ddOpen && ddOpen(false));
+  window.addEventListener('resize', () => ddOpen && ddOpen(false));
+}
+
+/* ---- events in plain words ----
+   Each event gets a title that says what happened, a tone (good / warn / crit / neutral) for its icon, and a
+   short context line (the pack's state at that moment). Titles come from the event's structured data; older
+   events without it fall back to their message. */
+
+const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+const LIMIT_NAME = {charge_current_limit: 'Charge current', discharge_current_limit: 'Discharge current',
+  charge_voltage_limit: 'Charge voltage', discharge_voltage_limit: 'Discharge voltage'};
+
+/** The pack's state at the event: from data.at, else parsed from the "(54.81 V, -5.71 A, 96.9 %, cells …)" tail. */
+function eventContext(e) {
+  let at = e.data?.at;
+  if (!at) {
+    const m = /\(([-\d.]+) V, ([-+\d.]+) A, ([\d.]+) %, cells (\d+)-(\d+) mV \(low #(\d+), high #(\d+)\)\)\s*$/.exec(e.message || '');
+    if (m) at = {voltage: +m[1], current: +m[2], soc: +m[3], cell_min: +m[4], cell_max: +m[5], cell_min_index: +m[6], cell_max_index: +m[7]};
+  }
+  if (!at) return null;
+  const parts = [];
+  if (isNum(at.soc)) parts.push(`${fmt(at.soc, at.soc % 1 ? 1 : 0)} %`);
+  if (isNum(at.current)) {
+    const a = at.current;
+    parts.push(Math.abs(a) < 0.05 ? 'idle' : `${a > 0 ? 'charging' : 'discharging'} ${fmt(Math.abs(a), 1)} A`);
+  }
+  if (isNum(at.voltage)) parts.push(`${fmt(at.voltage, 2)} V`);
+  if (isNum(at.cell_min) && isNum(at.cell_max)) {
+    parts.push(`cells ${fmt(at.cell_min / 1000, 3)}–${fmt(at.cell_max / 1000, 3)} V` +
+      (isNum(at.cell_min_index) ? ` (low #${at.cell_min_index}, high #${at.cell_max_index})` : ''));
+  }
+  return parts.join(' · ');
+}
+
+const stripContext = (msg) => (msg || '').replace(/\s*\([-\d.]+ V, .*\)\s*$/, '');  // the '(54.8 V, …)' tail only
+const fmtDrift = (s) => { const m = Math.round(Math.abs(s) / 60); const t = m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; return `${t} ${s > 0 ? 'ahead' : 'behind'}`; };
+
+function describeEvent(e) {
+  const d = e.data || {}, msg = stripContext(e.message);
+  let title = cap(msg), tone = 'neutral', note = null;
+  switch (e.kind) {
+    case 'limit': {
+      const name = LIMIT_NAME[d.limit] || humanize(d.limit || 'limit'), unit = String(d.limit).includes('voltage') ? 'V' : 'A';
+      if (isNum(d.old) && isNum(d.new)) {
+        note = `was ${fmt(d.old, d.old % 1 ? 1 : 0)} ${unit}`;
+        if (d.limit === 'discharge_current_limit' && d.new === 0) { title = 'BMS cut off discharging (limit 0 A)'; tone = 'crit'; }
+        else if (d.limit === 'charge_current_limit' && d.new === 0) { title = 'BMS stopped charging (limit 0 A)'; tone = 'warn'; }
+        else { title = `${name} limit ${d.new > d.old ? 'raised' : 'lowered'} to ${fmt(d.new, d.new % 1 ? 1 : 0)} ${unit}`; tone = d.new > d.old ? 'good' : 'neutral'; }
+      }
+      break;
+    }
+    case 'switch': {
+      const which = d.switch === 'discharge_fet' ? 'Discharge' : 'Charge';
+      title = `${which} switch ${d.state ? 'on' : 'off'}`;
+      tone = d.state ? 'good' : which === 'Discharge' ? 'crit' : 'warn';
+      break;
+    }
+    case 'protection':
+    case 'alarm': {
+      const name = d.name || msg.split(': ').slice(1).join(': ');
+      const label = e.kind === 'protection' ? 'Protection' : 'Alarm';
+      if (name === 'full-charge protection') { title = d.state === 'off' ? 'No longer full' : 'Battery full'; tone = d.state === 'off' ? 'neutral' : 'good'; }
+      else if (d.state === 'off') { title = `${label} cleared: ${name}`; tone = 'good'; }
+      else { title = `${label}: ${name}`; tone = e.kind === 'protection' ? 'crit' : 'warn'; }
+      break;
+    }
+    case 'counter':
+      title = `Protection tripped: ${d.name || ''}`.trim(); tone = 'crit';
+      if (isNum(d.old) && isNum(d.new)) note = `count ${d.old} → ${d.new}`;
+      break;
+    case 'cycles':
+      if (isNum(d.new)) title = `Cycle ${d.new} completed`;
+      break;
+    case 'health':
+      if (isNum(d.new)) { title = `Health ${fmt(d.new, 0)} %`; note = `was ${fmt(d.old, 0)} %`; tone = d.new < d.old ? 'warn' : 'good'; }
+      break;
+    case 'packs':
+      title = `Packs online: ${d.new}`; note = `was ${d.old}`; tone = 'warn';
+      break;
+    case 'link':
+      if (/^connected/.test(msg)) { title = 'Connected'; tone = 'good'; }
+      else if (/^connection lost/.test(msg)) { title = 'Connection lost'; tone = 'warn'; note = d.error || null; }
+      else if (/^no data/.test(msg)) { title = cap(msg.replace(/\s*\(state.*\)$/, '')); tone = 'warn'; }
+      else if (/logged in/.test(msg)) { title = 'Wi-Fi module logged in'; note = d.module_firmware ? `firmware ${d.module_firmware}` : null; }
+      else if (/^error/.test(msg)) { title = 'Error'; tone = 'crit'; note = d.error || null; }
+      break;
+    case 'clock':
+      if (isNum(d.drift_s)) { title = `BMS clock ${fmtDrift(d.drift_s)}`; tone = 'warn'; }
+      break;
+    case 'alert':
+      if (d.state === 'resolved') { title = `Resolved: ${d.rule}`; tone = 'good'; }
+      else { title = d.state === 'repeat' ? `${d.rule} (still)` : d.rule || title; tone = e.severity === 'critical' ? 'crit' : 'warn';
+        note = msg.includes(': ') ? msg.split(': ').slice(1).join(': ') : null; }
+      break;
+    case 'config':
+      title = /settings changed/.test(msg) ? 'BMS settings changed' : title; tone = /settings changed/.test(msg) ? 'warn' : 'neutral';
+      break;
+    case 'cloud':
+      tone = /dropped/.test(msg) ? 'warn' : 'neutral';
+      break;
+    case 'app':
+      title = msg.replace('device(s)', /with 1 device/.test(msg) ? 'device' : 'devices');
+      break;
+    case 'battery-log':
+      title = cap(e.message); note = 'from battery-log';
+      break;
+  }
+  if (e.severity === 'critical') tone = 'crit';
+  else if (e.severity === 'warning' && (tone === 'neutral' || tone === 'good')) tone = 'warn';
+  return {title, tone, note, context: eventContext(e)};
+}
+
+const TONE_ICON = {good: 'check', warn: 'warning', crit: 'critical', neutral: 'info'};
+
 function eventItem(e, showDevice) {
-  const hasData = e.data && Object.keys(e.data).length;
-  return h('li', {class: `ev sev-${e.severity}`},
-    icon(e.severity in ICON ? e.severity : 'info', 'ev-icon'),
+  const ev = describeEvent(e);
+  const extra = Array.isArray(e.data?.changes) && e.data.changes.length ? e.data.changes : null;
+  const sub = [ev.note, ev.context].filter(Boolean).join(' · ');
+  return h('li', {class: `ev tone-${ev.tone}`},
+    h('span', {class: 'ev-badge'}, icon(TONE_ICON[ev.tone] in ICON ? TONE_ICON[ev.tone] : 'info')),
     h('div', {class: 'ev-main'},
-      h('div', {class: 'ev-msg'}, e.message),
-      h('div', {class: 'ev-meta'}, chip(e.kind), showDevice ? h('span', null, devName(e.device_id)) : null,
-        timeAgo(e.ts), h('span', {class: 'muted'}, fmtTime(e.ts))),
-      hasData ? h('details', {class: 'ev-data'}, h('summary', null, 'Details'), kvObject(e.data)) : null));
+      h('div', {class: 'ev-head'},
+        h('span', {class: 'ev-title'}, ev.title),
+        showDevice ? h('span', {class: 'ev-device'}, devName(e.device_id)) : null,
+        h('span', {class: 'ev-when', title: fmtTime(e.ts)}, timeAgo(e.ts))),
+      sub ? h('div', {class: 'ev-sub'}, sub) : null,
+      extra ? h('ul', {class: 'ev-changes'}, extra.map((c) => h('li', null, c))) : null));
 }
 
 const STATE = {online: ['Online', 'good'], offline: ['Offline', 'crit'], error: ['Error', 'crit'], waiting: ['Waiting', 'warn'],
@@ -1817,6 +2046,7 @@ async function start() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  watchSelects();
   if (demo) $('#main').before(demo.banner());
   updateThemeButton();
   darkQuery.addEventListener('change', updateThemeButton);
