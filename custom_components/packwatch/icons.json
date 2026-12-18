@@ -1,0 +1,45 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "charge_switch": {
+        "default": "mdi:battery-arrow-up-outline",
+        "state": { "off": "mdi:battery-off-outline" }
+      },
+      "discharge_switch": {
+        "default": "mdi:battery-arrow-down-outline",
+        "state": { "off": "mdi:battery-off-outline" }
+      },
+      "balancing": { "default": "mdi:scale-balance" },
+      "heater": { "default": "mdi:heating-coil" },
+      "current_limiting": { "default": "mdi:speedometer-slow" }
+    },
+    "sensor": {
+      "state_of_health": { "default": "mdi:battery-heart-variant" },
+      "status": {
+        "default": "mdi:battery-unknown",
+        "state": {
+          "idle": "mdi:battery",
+          "charging": "mdi:battery-charging",
+          "discharging": "mdi:battery-minus"
+        }
+      },
+      "remaining_capacity": { "default": "mdi:battery-medium" },
+      "full_capacity": { "default": "mdi:battery-high" },
+      "rated_capacity": { "default": "mdi:battery-check" },
+      "cycles": { "default": "mdi:battery-sync" },
+      "cell_min_number": { "default": "mdi:numeric" },
+      "cell_max_number": { "default": "mdi:numeric" },
+      "lifetime_charge": { "default": "mdi:battery-arrow-up" },
+      "lifetime_discharge": { "default": "mdi:battery-arrow-down" },
+      "protections": { "default": "mdi:shield-alert" },
+      "alarms": { "default": "mdi:alert" },
+      "protection_trips": { "default": "mdi:counter" },
+      "packs": { "default": "mdi:battery-plus-variant" },
+      "bms_clock": { "default": "mdi:clock-outline" },
+      "cloud_relay": {
+        "default": "mdi:cloud-sync",
+        "state": { "stopped": "mdi:cloud-off-outline" }
+      }
+    }
+  }
+}

@@ -1,0 +1,206 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Connect a JBD BMS",
+        "description": "How does Home Assistant reach the battery management system? packwatch only ever reads from the BMS; it never changes a setting.",
+        "menu_options": {
+          "ble": "Bluetooth (local adapter or ESPHome Bluetooth proxy)",
+          "wifi_server": "JBD Wi-Fi module, built-in server",
+          "wifi_mqtt": "JBD Wi-Fi module, through the Home Assistant MQTT broker",
+          "tcp": "Serial-to-network bridge (TCP)",
+          "serial": "Serial or RS485 adapter"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Set up {name}",
+        "description": "Set up {name}? Close the vendor phone app first: the BMS accepts only one Bluetooth connection at a time."
+      },
+      "ble": {
+        "title": "Bluetooth",
+        "description": "Pick a board that Home Assistant has seen, or type its Bluetooth address. Close the vendor phone app first: the BMS accepts only one Bluetooth connection at a time.",
+        "data": {
+          "address": "Device"
+        },
+        "data_description": {
+          "address": "Boards whose name or advertised service looks like JBD are listed. Any Bluetooth adapter or ESPHome Bluetooth proxy in range works."
+        }
+      },
+      "wifi_server": {
+        "title": "JBD Wi-Fi module, built-in server",
+        "description": "packwatch listens for the Wi-Fi module on this Home Assistant host. Point the module's MQTT connection here first: override the vendor's MQTT host name in your local DNS, or redirect the module's TCP port 1883 to this host on your router. See the documentation.",
+        "data": {
+          "module_id": "Module ID",
+          "port": "Listen port",
+          "cloud_mode": "Vendor cloud relay",
+          "cloud_resolver": "DNS server for the vendor cloud"
+        },
+        "data_description": {
+          "module_id": "The module's MQTT client ID, or * to take the first module that connects.",
+          "port": "TCP port the module connects to (1883 unless your router maps it). It must be free on this host; if the Mosquitto add-on already uses it, choose the MQTT broker connection instead.",
+          "cloud_mode": "Off: the module never reaches the vendor cloud. Read-only: the cloud and the vendor app keep getting data, but only read requests from the cloud reach the BMS. Mirror: full trust, the cloud may send anything to the BMS, including setting changes.",
+          "cloud_resolver": "Only for the relay. If your DNS override points the vendor host at this machine, give a public DNS server (for example 1.1.1.1) so the relay finds the real one."
+        }
+      },
+      "wifi_mqtt": {
+        "title": "JBD Wi-Fi module, through the MQTT broker",
+        "description": "The Wi-Fi module connects to the broker of the Home Assistant MQTT integration (for example the Mosquitto add-on), which must accept the module's login. Warning: every client of that broker can then send commands to the BMS through the module. Lock the broker down or prefer the built-in server.",
+        "data": {
+          "module_id": "Module ID",
+          "topic_root": "Topic root"
+        },
+        "data_description": {
+          "module_id": "The module's MQTT client ID (the part after the topic root), or * to take the first module seen.",
+          "topic_root": "Topic prefix the module uses; JBD modules use /bms_wifi/."
+        }
+      },
+      "tcp": {
+        "title": "Serial-to-network bridge",
+        "description": "A bridge that passes the BMS's UART or RS485 bytes through unchanged (an RS485-to-Ethernet adapter, ser2net, an ESPHome stream server).",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Host name or IP address of the bridge.",
+          "port": "TCP port of the bridge."
+        }
+      },
+      "serial": {
+        "title": "Serial or RS485 adapter",
+        "description": "A USB-UART or USB-RS485 adapter on the BMS's port, attached to this Home Assistant host.",
+        "data": {
+          "serial_port": "Serial port",
+          "baudrate": "Baud rate"
+        },
+        "data_description": {
+          "serial_port": "Prefer a stable /dev/serial/by-id/ path.",
+          "baudrate": "Classic boards use 9600; UP boards 9600 (some firmware 19200)."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect. Check the address, that the device is powered and in range, and that no other app is connected to it.",
+      "no_answer": "Connected, but nothing answered like a JBD BMS. Check the wiring, the baud rate and the port.",
+      "port_in_use": "This port is already in use on this host.",
+      "unknown": "Unexpected error. See the log."
+    },
+    "abort": {
+      "already_configured": "This BMS is already configured.",
+      "mqtt_not_configured": "Set up the MQTT integration first, or use the built-in server."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "packwatch options",
+        "data": {
+          "scan_interval": "Read interval",
+          "protocol": "Protocol",
+          "keep_connected": "Stay connected",
+          "cloud_mode": "Vendor cloud relay",
+          "cloud_resolver": "DNS server for the vendor cloud"
+        },
+        "data_description": {
+          "scan_interval": "Seconds between status reads. Trip counters, lifetime totals, settings and the clock are read less often.",
+          "protocol": "Auto finds out by itself. Choose one only if detection picks the wrong one.",
+          "keep_connected": "Off: disconnect after each read so the vendor phone app can connect in between (each read then takes longer).",
+          "cloud_mode": "Off: the module never reaches the vendor cloud. Read-only: the cloud keeps getting data; only its read requests reach the BMS. Mirror: full trust, the cloud may send anything to the BMS.",
+          "cloud_resolver": "Public DNS server the relay uses to find the vendor's server (needed when a DNS override points it here)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "protocol": {
+      "options": {
+        "auto": "Auto-detect",
+        "up": "UP series (Modbus-like)",
+        "classic": "Classic (DD A5)"
+      }
+    },
+    "cloud_mode": {
+      "options": {
+        "off": "Off (local only)",
+        "readonly": "Read-only relay",
+        "mirror": "Mirror (full trust)"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "charge_switch": { "name": "Charge switch" },
+      "discharge_switch": { "name": "Discharge switch" },
+      "balancing": { "name": "Balancing" },
+      "protection": { "name": "Protection active" },
+      "alarm": { "name": "Alarm active" },
+      "heater": { "name": "Heater" },
+      "current_limiting": { "name": "Current limiting" },
+      "charger_detected": { "name": "Charger detected" },
+      "load_detected": { "name": "Load detected" },
+      "connected": { "name": "Connected" }
+    },
+    "sensor": {
+      "voltage": { "name": "Voltage" },
+      "current": { "name": "Current" },
+      "power": { "name": "Power" },
+      "state_of_charge": { "name": "State of charge" },
+      "state_of_health": { "name": "State of health" },
+      "status": {
+        "name": "Status",
+        "state": {
+          "idle": "Idle",
+          "charging": "Charging",
+          "discharging": "Discharging"
+        }
+      },
+      "remaining_capacity": { "name": "Remaining capacity" },
+      "remaining_energy": { "name": "Remaining energy" },
+      "full_capacity": { "name": "Full capacity" },
+      "rated_capacity": { "name": "Rated capacity" },
+      "cycles": { "name": "Cycles" },
+      "time_to_empty": { "name": "Time to empty" },
+      "time_to_full": { "name": "Time to full" },
+      "cell_voltage_min": { "name": "Lowest cell voltage" },
+      "cell_voltage_max": { "name": "Highest cell voltage" },
+      "cell_voltage_avg": { "name": "Average cell voltage" },
+      "cell_voltage_delta": { "name": "Cell voltage difference" },
+      "cell_min_number": { "name": "Lowest cell" },
+      "cell_max_number": { "name": "Highest cell" },
+      "cell_voltage": { "name": "Cell {cell} voltage" },
+      "mos_temperature": { "name": "MOSFET temperature" },
+      "ambient_temperature": { "name": "Ambient temperature" },
+      "temperature_min": { "name": "Lowest temperature" },
+      "temperature_max": { "name": "Highest temperature" },
+      "temperature_sensor": { "name": "Temperature {sensor}" },
+      "charge_voltage_limit": { "name": "Charge voltage limit" },
+      "charge_current_limit": { "name": "Charge current limit" },
+      "discharge_voltage_limit": { "name": "Discharge voltage limit" },
+      "discharge_current_limit": { "name": "Discharge current limit" },
+      "lifetime_charge": { "name": "Lifetime charge" },
+      "lifetime_discharge": { "name": "Lifetime discharge" },
+      "energy_charged": { "name": "Energy charged" },
+      "energy_discharged": { "name": "Energy discharged" },
+      "protections": { "name": "Protections" },
+      "alarms": { "name": "Alarms" },
+      "protection_trips": { "name": "Protection trips" },
+      "packs": { "name": "Packs" },
+      "bms_clock": { "name": "BMS clock" },
+      "last_reading": { "name": "Last reading" },
+      "signal_strength": { "name": "Signal strength" },
+      "cloud_relay": {
+        "name": "Cloud relay",
+        "state": {
+          "stopped": "Stopped",
+          "waiting": "Waiting for the module",
+          "resolving": "Resolving",
+          "connecting": "Connecting",
+          "connected": "Connected",
+          "disconnected": "Disconnected",
+          "error": "Error"
+        }
+      }
+    }
+  }
+}

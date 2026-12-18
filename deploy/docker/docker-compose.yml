@@ -1,0 +1,23 @@
+# docker compose -f deploy/docker/docker-compose.yml up -d
+# Put packwatch.toml in ./data (web.listen = "0.0.0.0:8080" inside the container, and set web.token).
+services:
+  packwatch:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: packwatch:latest
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+      # Bluetooth through the host's BlueZ:
+      - /var/run/dbus:/var/run/dbus:ro
+    ports:
+      - "8080:8080"     # dashboard and API
+      - "1883:1883"     # JBD Wi-Fi module server (only if [wifi] is enabled)
+    environment:
+      PACKWATCH_WEB_TOKEN: ${PACKWATCH_WEB_TOKEN:-}
+    # Serial adapters:
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0
+    # Bluetooth needs host networking on most systems:
+    # network_mode: host

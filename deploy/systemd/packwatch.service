@@ -1,0 +1,37 @@
+# /etc/systemd/system/packwatch.service
+# Install: pip install 'packwatch[all]' into /opt/packwatch (python3 -m venv /opt/packwatch),
+#          useradd --system --home /var/lib/packwatch packwatch, put the config in /etc/packwatch/packwatch.toml,
+#          systemctl daemon-reload && systemctl enable --now packwatch
+[Unit]
+Description=packwatch battery logger
+Documentation=https://github.com/packwatch/packwatch
+After=network-online.target bluetooth.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=packwatch
+Group=packwatch
+SupplementaryGroups=bluetooth dialout
+Environment=PACKWATCH_DATA=/var/lib/packwatch
+# Secrets: systemd-creds encrypt, then LoadCredentialEncrypted=... and "file:/run/credentials/packwatch.service/NAME"
+ExecStart=/opt/packwatch/bin/packwatch -c /etc/packwatch/packwatch.toml run
+Restart=always
+RestartSec=10
+StateDirectory=packwatch
+# Port 1883 for the Wi-Fi module server without running as root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+LockPersonality=true
+ReadWritePaths=/var/lib/packwatch
+
+[Install]
+WantedBy=multi-user.target

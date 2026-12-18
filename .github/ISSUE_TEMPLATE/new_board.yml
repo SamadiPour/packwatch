@@ -1,0 +1,27 @@
+name: New board or firmware report
+description: Tell us a board works, or help add one that does not
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `packwatch read --what all --json` shows what your board answers. Remove the serial number before posting.
+        Raw frames (hex) help most: the dashboard's BMS page or `GET /api/v1/devices/<id>/raw`.
+  - type: input
+    id: board
+    attributes:
+      label: Board model and firmware (as packwatch shows them)
+    validations:
+      required: true
+  - type: dropdown
+    id: works
+    attributes:
+      label: Does it work?
+      options: [Fully, Partly, Not at all]
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of packwatch read --what all --json (serial removed)
+      render: json

@@ -1,0 +1,95 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "packwatch"
+dynamic = ["version"]
+description = "Local, read-only logger for JBD battery management systems over Bluetooth, Wi-Fi module, serial or TCP, with SQLite history, a web dashboard, MQTT/Home Assistant, InfluxDB and Prometheus."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "packwatch contributors" }]
+keywords = ["bms", "jbd", "xiaoxiang", "lifepo4", "battery", "bluetooth", "home-assistant", "mqtt", "solar", "logger"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Environment :: Web Environment",
+  "Framework :: AsyncIO",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Home Automation",
+  "Topic :: System :: Monitoring",
+  "Topic :: System :: Hardware",
+  "Typing :: Typed",
+]
+# The core (Wi-Fi module server, TCP, storage, web, MQTT, InfluxDB, Prometheus) needs no packages.
+dependencies = []
+
+[project.optional-dependencies]
+ble = ["bleak>=0.22"]
+serial = ["pyserial>=3.5"]
+parquet = ["pyarrow>=15"]
+all = ["bleak>=0.22", "pyserial>=3.5", "pyarrow>=15"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "pytest-timeout>=2.3", "ruff>=0.6", "mypy>=1.11", "coverage>=7"]
+
+[project.scripts]
+packwatch = "packwatch.cli.main:main"
+
+[project.urls]
+Homepage = "https://github.com/packwatch/packwatch"
+Documentation = "https://github.com/packwatch/packwatch/tree/main/docs"
+Issues = "https://github.com/packwatch/packwatch/issues"
+
+[tool.hatch.version]
+path = "src/packwatch/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/packwatch"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/packwatch", "tests", "docs", "examples", "README.md", "LICENSE", "CHANGELOG.md"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-ra --ignore=tests/ha"  # Home Assistant tests need their own venv: docs/development.md
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "RUF", "S"]
+ignore = [
+  "S101",   # asserts in tests
+  "S311",   # random for simulation, not crypto
+  "S104",   # binding to all interfaces is an explicit user option
+  "RUF012",
+  "SIM105",
+  "ASYNC109", # timeout parameters are part of the request API on purpose
+  "RUF046",   # int(round(x)) reads clearer to hardware folks
+  "RUF007",   # zip(a, a[1:]) is fine and works on 3.9 code paths
+  "RUF005",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B011", "E501", "RUF059", "ASYNC110"]
+"custom_components/*" = ["S"]
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["packwatch"]
+mypy_path = "src"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+[tool.coverage.run]
+source = ["packwatch"]
+branch = true

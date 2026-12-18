@@ -1,0 +1,25 @@
+{
+  "domain": "packwatch",
+  "name": "packwatch (JBD BMS)",
+  "after_dependencies": ["mqtt"],
+  "bluetooth": [
+    {
+      "service_uuid": "0000ff00-0000-1000-8000-00805f9b34fb",
+      "connectable": true
+    },
+    {
+      "local_name": "JBD-*",
+      "connectable": true
+    }
+  ],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/packwatch/packwatch/blob/main/docs/home-assistant.md",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/packwatch/packwatch/issues",
+  "loggers": ["packwatch"],
+  "requirements": ["packwatch==0.1.0"],
+  "version": "0.1.0"
+}

@@ -1,0 +1,124 @@
+# packwatch configuration. Every setting is optional except the devices you want to log.
+# Secrets can stay out of this file: "env:NAME" reads environment variable NAME, "file:/path" reads a file.
+# Full reference: docs/configuration.md
+
+[general]
+# data_dir = "~/.local/share/packwatch"   # database and state; default $PACKWATCH_DATA or ~/.local/share/packwatch
+log_level = "info"
+
+[storage]
+path = "packwatch.db"        # relative to data_dir
+sample_interval = 0          # seconds; keep at most one reading per interval (0 = every reading). Changes are always kept
+retention_days = 0           # delete raw readings older than this (0 = keep forever). Hourly rollups are always kept
+raw_retention_days = 3       # raw protocol frames, for debugging (0 = do not store)
+event_retention_days = 0
+
+[web]
+enabled = true
+listen = "127.0.0.1:8080"    # use "0.0.0.0:8080" to reach the dashboard from other machines (then set a token)
+token = ""                   # needed for changes (cloud relay, manual reads, sinks) unless listening on loopback;
+                             # or set PACKWATCH_WEB_TOKEN
+auth = "changes"             # changes: token for changes only | all: token for everything | none
+
+# ---------- devices ----------
+
+# Bluetooth (pip install 'packwatch[ble]'). Find the address with: packwatch scan
+# [[devices]]
+# id = "house"               # short stable name, used in storage and topics
+# name = "House battery"
+# transport = "ble"
+# address = "AA:BB:CC:DD:EE:FF"   # on macOS a UUID, as `packwatch scan` shows it
+# interval = 10              # seconds between full readings
+# min_rssi = -80             # do not connect when the signal is weaker (0 = no limit)
+# keep_connected = true      # false: connect for each reading, so the phone app can connect in between
+
+# JBD Wi-Fi module (redirect its MQTT to this machine first: docs/wifi-module.md)
+# [[devices]]
+# id = "shed"
+# transport = "wifi"
+# address = "*"              # the module's MQTT client id, or "*" for the first module that connects
+# interval = 30
+# cloud = "off"              # off | readonly | mirror (overrides wifi.cloud for this module)
+
+# Serial / RS485 adapter (pip install 'packwatch[serial]')
+# [[devices]]
+# id = "rack1"
+# transport = "serial"
+# address = "/dev/ttyUSB0"
+# baudrate = 9600
+# protocol = "auto"          # auto | up | classic
+
+# Serial-to-network bridge (ser2net, ESPHome stream server, RS485-to-Ethernet adapters)
+# [[devices]]
+# id = "rack2"
+# transport = "tcp"
+# address = "192.168.1.50:8899"
+
+# A simulated battery, to try everything without hardware ("address" = time speed-up factor)
+[[devices]]
+id = "demo"
+name = "Simulated battery"
+transport = "simulator"
+address = "60"
+interval = 5
+
+# ---------- Wi-Fi module server ----------
+
+[wifi]
+enabled = false
+mode = "server"              # server: packwatch is the module's MQTT server | broker: use an existing broker
+listen = "0.0.0.0:1883"
+auto_add = true              # modules not listed under [[devices]] are added automatically
+cloud = "off"                # default relay mode: off | readonly (vendor app works, only reads reach the BMS) | mirror
+cloud_host = "mqtt.jiabaida.com"
+cloud_port = 1883
+cloud_resolver = ""          # DNS server for cloud_host when your local DNS points it here, e.g. "1.1.1.1"
+
+# [wifi.broker]              # mode = "broker"
+# host = "127.0.0.1"
+# port = 1883
+# username = ""
+# password = "env:BROKER_PASSWORD"
+
+# ---------- outputs ----------
+
+[mqtt]                       # Home Assistant (MQTT discovery) or any MQTT consumer
+enabled = false
+host = "127.0.0.1"
+port = 1883
+username = ""
+password = ""
+base_topic = "packwatch"
+discovery = true
+discovery_prefix = "homeassistant"
+cells = true                 # one entity per cell and temperature sensor
+
+[influxdb]
+enabled = false
+url = "http://127.0.0.1:8086"
+version = 2                  # 2: org + bucket + token | 1: database + username + password
+org = ""
+bucket = "packwatch"
+token = "env:INFLUX_TOKEN"
+
+[prometheus]
+enabled = true               # metrics at http://<web.listen>/metrics
+
+# ---------- alerts ----------
+
+[alerting]
+builtin = true               # protection active, switches off, alarms, imbalance, low charge, heat
+notify = []                  # notifiers for built-in alerts and serious events, e.g. ["phone"]
+
+# [notifiers.phone]
+# type = "ntfy"              # ntfy | webhook | mqtt | log
+# url = "https://ntfy.sh/your-private-topic"
+# min_severity = "warning"
+
+# [[alerts]]
+# name = "Weak cell under load"
+# when = "current < -30 and cell_min < 3100"
+# for = "1m"
+# severity = "warning"
+# notify = ["phone"]
+# repeat = "1h"
