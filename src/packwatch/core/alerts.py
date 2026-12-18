@@ -39,15 +39,28 @@ def parse_duration(text: str | float | int) -> float:
 
 
 BUILTIN = [
-    Alert(name="BMS protection active", when="faults or protection_bits", for_="0s", severity="critical"),
+    Alert(name="BMS protection active", when="serious_faults or protection_bits", for_="0s", severity="critical"),
     Alert(name="Discharge switch off", when="discharge_fet == false", for_="10s", severity="critical"),
     Alert(name="Charge switch off", when="charge_fet == false and soc < 95", for_="60s", severity="warning"),
-    Alert(name="BMS alarm", when="alarms", for_="30s", severity="warning"),
+    Alert(name="BMS alarm", when="serious_alarms", for_="30s", severity="warning"),
     Alert(name="Cell imbalance", when="cell_spread > 100", for_="5m", severity="warning", repeat="6h"),
     Alert(name="Low charge", when="soc < 15", for_="2m", severity="warning", repeat="1h"),
     Alert(name="High temperature", when="temp_max > 50 or temp_mos > 75", for_="1m", severity="warning",
           repeat="1h"),
 ]
+
+
+def details(rule: Rule, s: Snapshot) -> str:
+    """What made a rule fire, in words: the active names for list values, else the values it looked at."""
+    parts = []
+    for name in sorted(rule.expr.names):
+        v = s.metric(name.replace("[", "").replace("]", ""))
+        if isinstance(v, list):
+            if v:
+                parts.append(", ".join(map(str, v)))
+        elif v is not None:
+            parts.append(f"{name} {v:g}" if isinstance(v, float) else f"{name} {v}")
+    return "; ".join(parts) or rule.cfg.when
 
 
 @dataclass
@@ -102,12 +115,13 @@ class AlertEngine:
                 due = now - st.since >= r.for_s
                 if due and not st.active:
                     st.active, st.last_sent = True, now
-                    out.append((Event(s.device_id, "alert", f"{r.cfg.name}: {r.cfg.when}",
+                    out.append((Event(s.device_id, "alert", f"{r.cfg.name}: {details(r, s)}",
                                       Severity(r.cfg.severity), now, {"rule": r.cfg.name, "state": "firing"}),
                                 r.cfg.notify))
                 elif st.active and r.repeat_s and now - st.last_sent >= r.repeat_s:
                     st.last_sent = now
-                    out.append((Event(s.device_id, "alert", f"{r.cfg.name} (still)", Severity(r.cfg.severity), now,
+                    out.append((Event(s.device_id, "alert", f"{r.cfg.name} (still): {details(r, s)}",
+                                      Severity(r.cfg.severity), now,
                                       {"rule": r.cfg.name, "state": "repeat"}), r.cfg.notify))
             else:
                 st.since = None

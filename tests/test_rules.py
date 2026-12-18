@@ -67,11 +67,20 @@ def test_alert_for_repeat_resolve(make_config):
 
 def test_builtin_rules(make_config):
     eng = AlertEngine(make_config())
-    fired = eng.evaluate(snap(ts=0, faults=["cell under-voltage"]))
-    assert any("protection" in e.message for e, _ in fired)
+    assert eng.evaluate(snap(ts=-5, faults=["full-charge protection"], alarms=["full-charge protection"])) == []
+    fired = eng.evaluate(snap(ts=0, faults=["cell under-voltage", "full-charge protection"]))
+    msg = next(e.message for e, _ in fired if "protection" in e.message)
+    assert msg == "BMS protection active: cell under-voltage"  # names, not the rule text; benign flag left out
     fired = eng.evaluate(snap(ts=1, discharge_fet=False))
     fired += eng.evaluate(snap(ts=20, discharge_fet=False))
     assert any("Discharge switch off" in e.message for e, _ in fired)
+
+
+def test_full_charge_protection_is_info():
+    d = EventDetector()
+    d.snapshot(snap(ts=0))
+    ev = d.snapshot(snap(ts=1, faults=["full-charge protection"]))
+    assert ev[0].kind == "protection" and ev[0].severity == Severity.INFO
 
 
 def test_event_detector():

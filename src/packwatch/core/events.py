@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..model import Event, ProtectionCounters, Severity, Snapshot
+from ..model import BENIGN_FLAGS, Event, ProtectionCounters, Severity, Snapshot
 
 SERIOUS_COUNTERS = {"short circuit", "cell under-voltage", "cell over-voltage", "discharge over-current",
                     "charge over-current", "pack under-voltage", "pack over-voltage"}
@@ -48,7 +48,7 @@ class EventDetector:
         for attr, kind, sev in (("faults", "protection", Severity.CRITICAL), ("alarms", "alarm", Severity.WARNING)):
             before, now = set(getattr(old, attr)), set(getattr(s, attr))
             for name in sorted(now - before):
-                ev(kind, f"{kind} on: {name}", sev, name=name, state="on")
+                ev(kind, f"{kind} on: {name}", Severity.INFO if name in BENIGN_FLAGS else sev, name=name, state="on")
             for name in sorted(before - now):
                 ev(kind, f"{kind} cleared: {name}", Severity.INFO, name=name, state="off")
         for attr, label in (("charge_fet", "charge switch"), ("discharge_fet", "discharge switch")):

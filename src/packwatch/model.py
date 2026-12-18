@@ -12,6 +12,9 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
 
+# Flags a BMS raises in normal operation: the end of a full charge. Logged, but not treated as a problem.
+BENIGN_FLAGS = frozenset({"full-charge protection"})
+
 
 class Severity(StrEnum):
     INFO = "info"
@@ -110,6 +113,15 @@ class Snapshot:
         return max(self.temps) if self.temps else self.extra.get("temp_max")
 
     @property
+    def serious_faults(self) -> list[str]:
+        """Active protections except the normal end-of-charge one."""
+        return [f for f in self.faults if f not in BENIGN_FLAGS]
+
+    @property
+    def serious_alarms(self) -> list[str]:
+        return [a for a in self.alarms if a not in BENIGN_FLAGS]
+
+    @property
     def remaining_wh(self) -> float | None:
         if self.remaining_ah is None or self.voltage is None:
             return None
@@ -177,7 +189,7 @@ class Snapshot:
 
 DERIVED = (
     "power", "cell_min", "cell_max", "cell_min_index", "cell_max_index", "cell_avg", "cell_spread",
-    "temp_min", "temp_max", "remaining_wh", "time_to_empty_h", "time_to_full_h",
+    "temp_min", "temp_max", "remaining_wh", "time_to_empty_h", "time_to_full_h", "serious_faults", "serious_alarms",
 )
 
 
