@@ -3,7 +3,7 @@
 Thanks for helping. Quick start:
 
 ```bash
-git clone https://github.com/packwatch/packwatch && cd packwatch
+git clone https://github.com/SamadiPour/packwatch && cd packwatch
 uv venv && uv pip install -e ".[dev,ble]"     # or: python -m venv .venv && pip install -e ".[dev,ble]"
 pytest                                        # about 10 s, no hardware needed
 ruff check src tests custom_components && mypy

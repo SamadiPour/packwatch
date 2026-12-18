@@ -4,7 +4,7 @@
 #          systemctl daemon-reload && systemctl enable --now packwatch
 [Unit]
 Description=packwatch battery logger
-Documentation=https://github.com/packwatch/packwatch
+Documentation=https://github.com/SamadiPour/packwatch
 After=network-online.target bluetooth.target
 Wants=network-online.target
 

@@ -40,9 +40,9 @@ dev = ["pytest>=8", "pytest-asyncio>=0.24", "pytest-timeout>=2.3", "ruff>=0.6", 
 packwatch = "packwatch.cli.main:main"
 
 [project.urls]
-Homepage = "https://github.com/packwatch/packwatch"
-Documentation = "https://github.com/packwatch/packwatch/tree/main/docs"
-Issues = "https://github.com/packwatch/packwatch/issues"
+Homepage = "https://github.com/SamadiPour/packwatch"
+Documentation = "https://github.com/SamadiPour/packwatch/tree/main/docs"
+Issues = "https://github.com/SamadiPour/packwatch/issues"
 
 [tool.hatch.version]
 path = "src/packwatch/__init__.py"

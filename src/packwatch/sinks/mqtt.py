@@ -241,7 +241,7 @@ class MqttSink:
             "availability_mode": "all",
             "device": self._device(device_id),
             "origin": {"name": "packwatch", "sw_version": __import__("packwatch").__version__,
-                       "support_url": "https://github.com/packwatch/packwatch"},
+                       "support_url": "https://github.com/SamadiPour/packwatch"},
             **body,
         }
         topic = f"{self.cfg.discovery_prefix}/{component}/packwatch_{device_id}/{key}/config"

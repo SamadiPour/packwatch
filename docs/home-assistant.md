@@ -29,7 +29,7 @@ Home Assistant 2025.1 or newer.
 **HACS (custom repository)**
 
 1. HACS > three-dot menu > **Custom repositories**.
-2. Repository `https://github.com/packwatch/packwatch`, type **Integration**, **Add**.
+2. Repository `https://github.com/SamadiPour/packwatch`, type **Integration**, **Add**.
 3. Find **packwatch (JBD BMS)** in HACS, **Download**, restart Home Assistant.
 
 **Manual copy**
