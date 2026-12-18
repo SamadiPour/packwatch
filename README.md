@@ -8,6 +8,8 @@ your network unless you want it to, and packwatch can never change a setting on 
 JBD boards sit inside a large share of LiFePO4 batteries (12 V, 24 V and 48 V rack and wall packs) sold
 under many brands, plus Xiaoxiang and Overkill Solar boards.
 
+[![packwatch dashboard: a pack's live state, tiles and all 16 cells](docs/images/dashboard-dark.png)](https://samadipour.github.io/packwatch/)
+
 ## Features
 
 | | |
