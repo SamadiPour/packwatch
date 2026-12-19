@@ -14,6 +14,7 @@ import logging
 import re
 import time
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +25,9 @@ from .expr import Expression
 log = logging.getLogger(__name__)
 
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
+
+# The BMS's summary push leaves these empty rather than unset.
+SUMMARY_LISTS = frozenset({"cells", "temps", "balancing", "alarms", "serious_alarms"})
 
 
 def parse_duration(text: str | float | int) -> float:
@@ -48,6 +52,14 @@ BUILTIN = [
     Alert(name="High temperature", when="temp_max > 50 or temp_mos > 75", for_="1m", severity="warning",
           repeat="1h"),
 ]
+
+
+def known(s: Snapshot) -> Callable[[str], Any]:
+    """A rule's values. A summary (the BMS's own push) has no single cells, sensors, balancing, alarms or
+    alarm and protection bits: there they read as missing, like any value a board does not report."""
+    if s.source != "summary":
+        return s.metric
+    return lambda name: None if name in SUMMARY_LISTS else s.metric(name)
 
 
 def details(rule: Rule, s: Snapshot) -> str:
@@ -98,14 +110,13 @@ class AlertEngine:
         """Events to store and the notifiers each should go to."""
         out = []
         now = s.ts
+        get = known(s)
         for r in self.rules:
             if r.cfg.devices and s.device_id not in r.cfg.devices:
                 continue
-            if s.source == "summary" and any(n in r.expr.names for n in ("cells", "alarms", "balancing")):
-                continue  # summaries do not carry these: do not clear the rule on a missing value
             st = r.state.setdefault(s.device_id, RuleState())
             try:
-                true = r.expr.evaluate(s.metric)
+                true = r.expr.evaluate(get)
             except Exception:
                 log.exception("alert %s failed", r.cfg.name)
                 continue
@@ -124,6 +135,9 @@ class AlertEngine:
                                       Severity(r.cfg.severity), now,
                                       {"rule": r.cfg.name, "state": "repeat"}), r.cfg.notify))
             else:
+                if s.source == "summary" and any(get(n.replace("[", "").replace("]", "")) is None
+                                                 for n in r.expr.names):
+                    continue  # it reads a value the summary does not carry: unknown, not cleared
                 st.since = None
                 if st.active:
                     st.active = False
