@@ -109,7 +109,9 @@ devices = []            # limit to these device ids
 ### Expression language
 
 Comparisons `< <= > >= == !=`, `and`, `or`, `not`, `+ - * /`, parentheses, numbers, `"strings"`,
-`true`/`false`. A missing value makes its comparison false (never fires by accident).
+`true`/`false`. A missing value makes its comparison false (never fires by accident), and never clears
+a rule: when only the BMS's summary push arrives (no single cells, sensors, balancing, alarms or protection
+bits), a rule that reads one of those keeps its state until the next full reading.
 
 | Names | Meaning |
 |---|---|
