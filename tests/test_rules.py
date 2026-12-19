@@ -76,6 +76,28 @@ def test_builtin_rules(make_config):
     assert any("Discharge switch off" in e.message for e, _ in fired)
 
 
+def test_summary_never_clears_a_rule(make_config):
+    """A summary has no alarms, protection bits or single cells: rules that read them stay active through it
+    (a link that drops full readings is not a recovery) and clear on the next full reading."""
+    eng = AlertEngine(make_config(alerts=[{"name": "alarm", "when": "serious_alarms"},
+                                          {"name": "protection", "when": "serious_faults or protection_bits"},
+                                          {"name": "cell", "when": "cell[2] > 3400"}],
+                                  alerting={"builtin": False}))
+    fired = eng.evaluate(snap(ts=0, alarms=["cell over-voltage"], protection_bits=4, cells=[3300, 3450, 3300, 3300]))
+    assert [e.data["state"] for e, _ in fired] == ["firing"] * 3
+    assert eng.evaluate(snap(ts=60, source="summary", cells=[], temps=[], fault_bits=0)) == []
+    resolved = eng.evaluate(snap(ts=90))
+    assert sorted(e.message for e, _ in resolved) == ["alarm: resolved", "cell: resolved", "protection: resolved"]
+
+
+def test_summary_fires_on_what_it_carries(make_config):
+    eng = AlertEngine(make_config(alerts=[{"name": "protection", "when": "serious_faults or protection_bits"},
+                                          {"name": "no alarm", "when": "not alarms"}],
+                                  alerting={"builtin": False}))
+    fired = eng.evaluate(snap(ts=0, source="summary", cells=[], temps=[], faults=["cell over-voltage"]))
+    assert [e.message for e, _ in fired] == ["protection: cell over-voltage"]  # missing alarms: not "no alarm"
+
+
 def test_full_charge_protection_is_info():
     d = EventDetector()
     d.snapshot(snap(ts=0))
