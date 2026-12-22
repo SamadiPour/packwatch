@@ -21,7 +21,7 @@ from ..transports.wifi.broker import BrokerChannel
 from .alerts import AlertEngine
 from .bus import Bus
 from .device import DeviceRunner, Sink
-from .events import EventDetector, settings_diff
+from .events import EventDetector, merge_settings, settings_diff
 
 log = logging.getLogger(__name__)
 
@@ -311,7 +311,21 @@ class App(Sink):
     def on_config(self, device_id: str, kind: str, data: dict[str, Any]) -> None:
         self._spawn(self._config(device_id, kind, data))
 
+    async def _known_settings(self, device_id: str) -> dict[str, Any] | None:
+        """Last known value of every settings section: from memory, else from the stored history. Older
+        versions stored reads with sections missing, so the newest row alone may be incomplete."""
+        if device_id in self._last_settings:
+            return self._last_settings[device_id]
+        known: dict[str, Any] = {}
+        for row in await self.db.config(device_id, "settings", 20):  # newest first
+            known = merge_settings(row["data"], known)
+        return known or None
+
     async def _config(self, device_id: str, kind: str, data: dict[str, Any]) -> None:
+        old = None
+        if kind == "settings":
+            old = await self._known_settings(device_id)
+            data = self._last_settings[device_id] = merge_settings(old, data)
         stored = await self.db.add_config(device_id, kind, data)
         if kind == "clock" and "clock" in data:
             import datetime as dt
@@ -327,16 +341,10 @@ class App(Sink):
                     await self.db.set_kv(key, round(drift))
             return
         if stored and kind == "settings":
-            old = self._last_settings.get(device_id)
-            if old is None:
-                rows = await self.db.config(device_id, "settings", 2)
-                old = rows[1]["data"] if len(rows) > 1 else None
             changes = settings_diff(old, data)
             if changes:
                 await self.event(Event(device_id, "config", "BMS settings changed: " + "; ".join(changes[:12]),
                                        Severity.WARNING, data={"changes": changes}))
-        if kind == "settings":
-            self._last_settings[device_id] = data
         self.bus.publish("config", (device_id, kind, data))
 
     def on_state(self, device_id: str, state: dict[str, Any]) -> None:

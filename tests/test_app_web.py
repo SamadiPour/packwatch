@@ -85,6 +85,60 @@ async def test_manual_read_on_loopback_without_token(app):
     assert status == 400
 
 
+async def settings_events(app: App, device: str) -> list[list[str]]:
+    rows = await app.db.query("SELECT data FROM events WHERE device_id=? AND kind='config' ORDER BY id", (device,))
+    return [json.loads(r["data"])["changes"] for r in rows]
+
+
+async def test_missed_settings_read_is_not_a_change(make_config, monkeypatch):
+    app = App(make_config(devices=[{"id": "sim", "transport": "simulator", "address": "60", "interval": 0.5,
+                                    "protocol": "up"}]))
+    await app.start()
+    try:
+        runner = app.runners["sim"]
+        await wait_for(lambda: runner.last_snapshot is not None)
+        answer, mode = runner.driver._up, "all"
+
+        async def up(cap, *args, **kw):
+            p = await answer(cap, *args, **kw)
+            if cap == "up_pack" and mode == "silent":
+                return None
+            if cap == "up_pack" and mode == "changed":
+                return p[:6] + (35).to_bytes(2, "big") + p[8:]  # balance_delta_mv
+            return p
+
+        monkeypatch.setattr(runner.driver, "_up", up)
+        assert "pack" in await runner.read_now("settings")
+        await wait_for(lambda: "pack" in app._last_settings.get("sim", {}))
+        mode = "silent"
+        assert "pack" not in await runner.read_now("settings")
+        mode = "all"
+        assert "pack" in await runner.read_now("settings")
+        mode = "changed"
+        await runner.read_now("settings")
+        await wait_for(lambda: app._last_settings["sim"]["pack"]["balance_delta_mv"] == 35)
+        for _ in range(50):
+            if events := await settings_events(app, "sim"):
+                break
+            await asyncio.sleep(0.05)
+        assert events == [["pack.balance_delta_mv: 30 -> 35"]]
+    finally:
+        await app.stop()
+
+
+async def test_settings_known_from_history_after_restart(app):
+    # reads stored by older versions: sections went missing whenever the BMS did not answer
+    await app.db.add_config("old", "settings", {"pack": {"delta": 30}, "protection_raw": "00"}, ts=1)
+    await app.db.add_config("old", "settings", {"protection_raw": "00"}, ts=2)
+    await app._config("old", "settings", {"pack": {"delta": 30}})  # the first read after a restart
+    assert await settings_events(app, "old") == []
+    latest = (await app.db.latest_config("old"))["settings"]["data"]
+    assert latest == {"pack": {"delta": 30}, "protection_raw": "00"}
+    app._last_settings.clear()
+    await app._config("old", "settings", {"pack": {"delta": 40}, "protection_raw": "00"})  # changed while it was down
+    assert await settings_events(app, "old") == [["pack.delta: 30 -> 40"]]
+
+
 async def test_proxied_request_needs_token(app):
     def go():
         req = urllib.request.Request(f"http://127.0.0.1:{app.web.port}/api/v1/devices/sim/read", method="POST",

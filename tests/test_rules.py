@@ -6,7 +6,7 @@ import pytest
 
 from packwatch.config import ConfigError, from_dict
 from packwatch.core.alerts import AlertEngine, parse_duration
-from packwatch.core.events import EventDetector, settings_diff
+from packwatch.core.events import EventDetector, merge_settings, settings_diff
 from packwatch.core.expr import ExprError, Expression
 from packwatch.model import ProtectionCounters, Severity, Snapshot
 
@@ -132,6 +132,21 @@ def test_counter_events():
 def test_settings_diff():
     assert settings_diff(None, {"a": 1}) == []
     assert settings_diff({"a": 1, "b": {"c": 2}}, {"a": 1, "b": {"c": 3}}) == ["b.c: 2 -> 3"]
+    # a section one side lacks was not read then: neither its loss nor its return is a change
+    assert settings_diff({"pack": {"c": 2}, "raw": "00"}, {"raw": "00"}) == []
+    assert settings_diff({"raw": "00"}, {"pack": {"c": 2}, "raw": "01"}) == ["raw: 00 -> 01"]
+    # measured values that share a block with settings have their own events
+    assert settings_diff({"capacity": {"cycles": 3, "soh": 100, "rated_ah": 100}},
+                         {"capacity": {"cycles": 4, "soh": 99, "rated_ah": 102}}) == ["capacity.rated_ah: 100 -> 102"]
+
+
+def test_merge_settings_keeps_unread_sections():
+    assert merge_settings(None, {"a": 1}) == {"a": 1}
+    assert merge_settings({"pack": {"c": 2}, "raw": "00"}, {"raw": "01"}) == {"pack": {"c": 2}, "raw": "01"}
+    # an undecodable reply never replaces a decoded one, but is kept when nothing better is known
+    assert merge_settings({"pack": {"c": 2}}, {"pack_raw": "ff"}) == {"pack": {"c": 2}}
+    assert merge_settings({"pack_raw": "ff"}, {"pack": {"c": 2}}) == {"pack": {"c": 2}}
+    assert merge_settings(None, {"pack_raw": "ff"}) == {"pack_raw": "ff"}
 
 
 def test_config_validation(tmp_path, monkeypatch):

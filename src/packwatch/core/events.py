@@ -98,15 +98,29 @@ class EventDetector:
         return True, events
 
 
+# Measured by the BMS, though read in one block with its settings; they have their own events (cycles, health).
+MEASURED = {"capacity.cycles", "capacity.soh"}
+
+
+def merge_settings(old: dict[str, Any] | None, new: dict[str, Any]) -> dict[str, Any]:
+    """The settings known after a read. A section the BMS did not answer is missing from `new`: it keeps
+    its last known value."""
+    out = {**(old or {}), **new}
+    if "pack" in out:
+        out.pop("pack_raw", None)  # an undecodable reply does not replace a decoded one
+    return out
+
+
 def settings_diff(old: dict[str, Any] | None, new: dict[str, Any], prefix: str = "") -> list[str]:
-    """Readable list of changed keys between two nested dicts."""
+    """Readable list of changed settings between two nested dicts. A key that one side lacks was not read
+    then, which is not a change."""
     if old is None:
         return []
     out = []
-    for k in sorted(set(old) | set(new)):
-        a, b = old.get(k), new.get(k)
+    for k in sorted(set(old) & set(new)):
+        a, b = old[k], new[k]
         if isinstance(a, dict) and isinstance(b, dict):
             out += settings_diff(a, b, f"{prefix}{k}.")
-        elif a != b:
+        elif a != b and f"{prefix}{k}" not in MEASURED:
             out.append(f"{prefix}{k}: {a} -> {b}")
     return out
