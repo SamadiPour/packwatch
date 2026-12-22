@@ -1129,6 +1129,9 @@ function enhanceSelect(sel) {
     wrap.classList.add('is-open');
     const r = btn.getBoundingClientRect();
     wrap.classList.toggle('opens-up', window.innerHeight - r.bottom < Math.min(list.offsetHeight, 320) + 12 && r.top > window.innerHeight - r.bottom);
+    // shift a list that would leave the right edge; it must be in view before setActive scrolls to the item
+    list.style.left = '';
+    list.style.left = `${Math.min(0, document.documentElement.clientWidth - 8 - list.getBoundingClientRect().right)}px`;
     btn.setAttribute('aria-expanded', 'true');
     setActive(Math.max(0, opts.findIndex((o) => o.selected)));
     ddOpen = close;
@@ -1702,7 +1705,7 @@ function healthView(main) {
       ['', 'SOC', `${fmt(x.soc_min, 0)} to ${fmt(x.soc_max, 0)} %`], ['', 'Max spread', fmtU(x.spread_max, 0, 'mV')], ['', 'Temperature', `${fmt(x.temp_min, 1)} to ${fmt(x.temp_max, 1)} °C`]], ev.clientX, ev.clientY);
     return card({title: 'Daily energy', sub: `Last ${days.length} days: ${fmtKwh(tot[0] / 1000)} in, ${fmtKwh(tot[1] / 1000)} out.`,
       actions: h('div', {class: 'cells-legend'}, h('span', null, h('i', {class: 'swatch', style: 'background:var(--charge)'}), 'In'), h('span', null, h('i', {class: 'swatch', style: 'background:var(--discharge)'}), 'Out'))},
-    h('div', {class: 'daybars', 'aria-hidden': 'true'}, days.map((x, i) => h('div', {class: 'day', onpointermove: (ev) => tipFor(x, ev), onpointerleave: hideTip},
+    h('div', {class: `daybars${days.length <= 10 ? ' day-few' : ''}`, 'aria-hidden': 'true'}, days.map((x, i) => h('div', {class: 'day', onpointermove: (ev) => tipFor(x, ev), onpointerleave: hideTip},
       h('div', {class: 'day-bars'}, h('span', {class: 'b-in', style: `height:${((x.energy_in_wh || 0) / max * 100).toFixed(1)}%`}), h('span', {class: 'b-out', style: `height:${((x.energy_out_wh || 0) / max * 100).toFixed(1)}%`})),
       h('span', {class: 'day-n'}, days.length <= 10 ? fmtTime(new Date(x.day + 'T12:00').getTime() / 1000, 'day') : i % Math.ceil(days.length / 15) === 0 ? x.day.slice(8) : '')))),
     h('details', {class: 'more'}, h('summary', null, 'Show as table'), h('div', {class: 'table-wrap'}, gridTable('grid small',
@@ -1909,7 +1912,7 @@ function systemView(main) {
   }
   function drawAlerts() {
     const rules = S.overview?.alerts || [];
-    alerts.replaceChildren(rules.length ? h('div', {class: 'table-wrap'}, gridTable('grid', ['Rule', 'Condition', 'For', 'Severity', 'Notify', 'Active on'],
+    alerts.replaceChildren(rules.length ? h('div', {class: 'table-wrap'}, gridTable('grid rules', ['Rule', 'Condition', 'For', 'Severity', 'Notify', 'Active on'],
       rules.map((r) => h('tr', {class: r.active?.length ? 'is-up' : ''}, h('th', {scope: 'row'}, r.name), h('td', null, h('code', null, r.when)), h('td', null, r.for),
         h('td', null, chip(r.severity, r.severity === 'critical' ? 'chip-crit' : r.severity === 'warning' ? 'chip-warn' : '')), h('td', null, r.notify?.length ? r.notify.join(', ') : DASH),
         h('td', null, r.active?.length ? h('span', {class: 'chips'}, r.active.map((x) => chip(devName(x), 'chip-crit'))) : h('span', {class: 'muted'}, 'not active')))))) : empty('No alert rules.'));
@@ -1992,7 +1995,7 @@ function route() {
   fillDevicePicker();
   for (const a of document.querySelectorAll('.tabs a')) {
     a.href = `#/${a.dataset.view}${id ? '/' + encodeURIComponent(id) : ''}`;
-    if (a.dataset.view === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    if (a.dataset.view === name) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({block: 'nearest', inline: 'nearest'}); } else a.removeAttribute('aria-current');
   }
   if (!changed && view) return;
   route.current = name;
