@@ -141,6 +141,7 @@ button, input, select { font: inherit; color: inherit; }
   border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text-2); cursor: pointer;
 }
 .icon-btn:hover { color: var(--text); border-color: var(--border-strong); }
+.icon-btn:disabled { opacity: .45; cursor: default; color: var(--text-2); border-color: var(--border); }
 
 /* static demo (GitHub Pages) only */
 .demo-banner {
@@ -156,7 +157,7 @@ main:focus { outline: none; }
 
 /* -------------------------------------------------------------- forms, buttons */
 
-input[type="text"], input[type="password"], input[type="datetime-local"] {
+input[type="text"], input[type="password"], input[type="date"] {
   height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); min-width: 0;
 }
 /* dropdowns (enhanceSelect in app.js): the hidden <select> holds the value, the page draws the rest */
@@ -213,8 +214,10 @@ input[type="text"], input[type="password"], input[type="datetime-local"] {
 .seg input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .filters, .custom-range, .inline-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; }
-.filters label, .custom-range label { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
+.filters label, .custom-range .field { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
 .custom-range { margin: 0 0 12px; }
+.moment { display: flex; gap: 6px; }
+.clock { width: 68px; text-align: center; font-variant-numeric: tabular-nums; }
 .inline-form { align-items: center; margin: 12px 0 4px; }
 .inline-form label { font-weight: 560; }
 .inline-form input { flex: 1; min-width: 180px; max-width: 360px; }
@@ -379,6 +382,8 @@ details.more > summary { font-size: 13px; }
 
 /* ---------------------------------------------------------------------- charts */
 
+.history-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.history-window { margin-left: 4px; font-weight: 600; font-size: 13.5px; }
 .chart-grid { display: grid; gap: 14px 22px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); }
 .chart { margin: 0; min-width: 0; }
 .chart-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-bottom: 4px; }
@@ -387,7 +392,11 @@ details.more > summary { font-size: 13px; }
 .legend-item { display: inline-flex; align-items: center; gap: 5px; }
 .legend-item b { font-weight: 620; color: var(--text); }
 .plot-body { position: relative; width: 100%; }
-.plot-body canvas { display: block; width: 100%; touch-action: pan-y; cursor: crosshair; border-radius: 6px; }
+.plot-body canvas {
+  display: block; width: 100%; touch-action: pan-y; cursor: crosshair; border-radius: 6px;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; /* holding a finger on a chart reads values */
+}
+.plot-body canvas.is-panning { cursor: grabbing; }
 .heat-scale { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
 .heat-bar { display: inline-block; width: 120px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--heat-neg), var(--heat-mid), var(--heat-pos)); border: 1px solid var(--border); }
 
@@ -542,6 +551,7 @@ b.up { color: var(--crit); }
   .tile-value { font-size: 22px; }
   .tile-row > .tile-soc { flex-basis: 100%; }
   .history-card .card-actions { width: 100%; }
+  .history-window { margin-left: 0; }
   .history-card .seg { width: 100%; flex-wrap: nowrap; }
   .history-card .seg label { flex: 1; text-align: center; padding: 5px 4px; }
   .kv th { width: 46%; }
@@ -558,7 +568,7 @@ b.up { color: var(--crit); }
   .tabs a { padding: 7px 5px; font-size: 13px; }
 }
 @media print {
-  .topbar, .toasts, .btn, .seg { display: none !important; }
+  .topbar, .toasts, .btn, .seg, .history-bar .icon-btn { display: none !important; }
   body { background: #fff; }
   .card, .tile { box-shadow: none; break-inside: avoid; }
 }

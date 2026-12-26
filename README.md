@@ -19,7 +19,7 @@ under many brands, plus Xiaoxiang and Overkill Solar boards.
 | **Cloud control** | Wi-Fi module cloud relay: **off** (local only), **read-only** (vendor app keeps working, the cloud can only read), **mirror**; switchable at runtime |
 | **Storage** | SQLite (WAL, crash-safe), hourly rollups that outlive raw-data retention, energy in/out per hour and day |
 | **Export** | CSV (one column per cell) · JSON Lines · JSON · Parquet · InfluxDB line protocol · SQLite copy · import back |
-| **Dashboard** | Live tiles, cell bars with balancing, charts from 1 hour to months, cell heatmap, events, health analytics, BMS settings, export; no cloud, no CDN |
+| **Dashboard** | Live tiles, cell bars with balancing, charts from 1 hour to months and a cell heatmap that drag back and forward in time, events, health analytics, BMS settings, export; no cloud, no CDN |
 | **Events & alerts** | Protection on/off, alarms, switches, BMS current limits, trip counters, settings changes, link loss; rules like `cell_spread > 80 and current < -20` held for `2m` → ntfy, webhook, MQTT |
 | **Analytics** | Per-cell offsets, which cell is weakest, balancing share, pack and per-cell resistance estimates, throughput, equivalent cycles |
 | **Integrations** | Home Assistant (custom integration, or MQTT discovery), MQTT, InfluxDB 1/2, Prometheus `/metrics`, REST API + Server-Sent Events |

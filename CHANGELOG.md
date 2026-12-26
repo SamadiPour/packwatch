@@ -13,7 +13,7 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/), ve
   InfluxDB line protocol and SQLite; import of exports.
 - Change detection (protection, alarms, switches, limits, cycles, trip counters, settings, BMS clock drift).
 - Alert rules with a small expression language; ntfy, webhook, MQTT and log notifiers.
-- Web dashboard, REST API, Server-Sent Events, Prometheus metrics.
+- Web dashboard (charts that drag through time, 24-hour clock), REST API, Server-Sent Events, Prometheus metrics.
 - MQTT publisher with Home Assistant discovery; InfluxDB writer.
 - Home Assistant custom integration (HACS).
 - CLI: run, demo, scan, read, monitor, wifi, decode, export, import, db, last, events, config, simulate.
