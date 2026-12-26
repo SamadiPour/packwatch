@@ -57,7 +57,8 @@ async def test_history_buckets(db):
     assert h["fields"] == ["voltage", "soc"]
     assert h["bucket"] == 900 and 7 <= len(h["rows"]) <= 10  # 2 h of data in 15-minute buckets
     r = h["rows"][0]
-    assert r["voltage_min"] <= r["voltage"] <= r["voltage_max"]
+    # an average of equal readings can be off by a rounding error
+    assert r["voltage_min"] - 1e-9 <= r["voltage"] <= r["voltage_max"] + 1e-9
     hc = await db.history("d1", time.time() - 3 * 3600, time.time(), points=12, with_cells=True)
     assert len(hc["rows"][0]["cells"]) == 16
 
